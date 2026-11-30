@@ -1,0 +1,3 @@
+---
+bugfixes:
+  - Replace deprecated ``ansible.module_utils._text`` imports with ``ansible.module_utils.common.text.converters`` to avoid deprecation warnings with ansible-core 2.20+ (https://github.com/ansible-collections/community.aws/pull/2555).
