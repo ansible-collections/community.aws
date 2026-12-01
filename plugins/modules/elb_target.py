@@ -204,17 +204,16 @@ def register_target(connection, module):
 
     target_description = describe_targets(connection, module, target_group_arn, target)
 
-    if "Reason" in target_description["TargetHealth"]:
-        if target_description["TargetHealth"]["Reason"] == "Target.NotRegistered":
-            try:
-                register_target_with_backoff(connection, target_group_arn, target)
-                changed = True
-                if target_status:
-                    target_status_check(
-                        connection, module, target_group_arn, target, target_status, target_status_timeout
-                    )
-            except (botocore.exceptions.ClientError, botocore.exceptions.BotoCoreError) as e:
-                module.fail_json_aws(e, msg=f"Unable to deregister target {target}")
+    # A draining target is still registered, so register it again to cancel the deregistration.
+    if target_description["TargetHealth"].get("Reason") in ("Target.NotRegistered", "Target.DeregistrationInProgress"):
+        try:
+            register_target_with_backoff(connection, target_group_arn, target)
+            changed = True
+        except (botocore.exceptions.ClientError, botocore.exceptions.BotoCoreError) as e:
+            module.fail_json_aws(e, msg=f"Unable to register target {target}")
+
+    if target_status:
+        target_status_check(connection, module, target_group_arn, target, target_status, target_status_timeout)
 
     # Get all targets for the target group
     target_descriptions = describe_targets(connection, module, target_group_arn)
