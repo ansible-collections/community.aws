@@ -23,7 +23,7 @@ from contextlib import contextmanager
 from io import BytesIO
 from io import StringIO
 
-from ansible.module_utils._text import to_bytes
+from ansible.module_utils.common.text.converters import to_bytes
 
 
 @contextmanager

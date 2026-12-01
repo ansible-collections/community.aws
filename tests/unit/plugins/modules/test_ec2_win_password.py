@@ -18,8 +18,8 @@ from unittest.mock import patch
 
 import pytest
 
-from ansible.module_utils._text import to_bytes
-from ansible.module_utils._text import to_text
+from ansible.module_utils.common.text.converters import to_bytes
+from ansible.module_utils.common.text.converters import to_text
 
 from ansible_collections.amazon.aws.plugins.module_utils.botocore import HAS_BOTO3
 
