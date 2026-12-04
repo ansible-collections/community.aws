@@ -4,6 +4,19 @@ community.aws Release Notes
 
 .. contents:: Topics
 
+v11.2.3
+=======
+
+Release Summary
+---------------
+
+This patch release includes a bugfix for the ``secretsmanager_secret`` module.
+
+Bugfixes
+--------
+
+- secretsmanager_secret - Fix check mode idempotency for tag operations (https://github.com/ansible-collections/community.aws/pull/2531).
+
 v11.2.2
 =======
 
