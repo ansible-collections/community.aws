@@ -4577,3 +4577,13 @@ releases:
     - 11.2.2.yml
     - 20261103-fix-collection-version-constant.yml
     release_date: '2026-11-04'
+  11.2.3:
+    changes:
+      bugfixes:
+      - secretsmanager_secret - Fix check mode idempotency for tag operations (https://github.com/ansible-collections/community.aws/pull/2531).
+      release_summary: This patch release includes a bugfix for the ``secretsmanager_secret``
+        module.
+    fragments:
+    - 11.2.3.yml
+    - 2531-secretsmanager-check-mode.yml
+    release_date: '2026-12-07'
