@@ -41,6 +41,21 @@ Bugfixes
 - eks_nodegroup - Fixed integration tests by removing unsupported ``create_instance_profile`` parameter from IAM role tasks (https://github.com/ansible-collections/community.aws/pull/2505).
 - integration tests - Remove unsupported ``create_instance_profile`` and ``delete_instance_profile`` parameters from iam_role tasks (https://github.com/ansible-collections/community.aws/pull/2500).
 
+v11.2.3
+=======
+
+Release Summary
+---------------
+
+This patch release includes bugfixes for the ``secretsmanager_secret`` module.
+
+Bugfixes
+--------
+
+- secretsmanager_secret - Fix check mode idempotency for tag operations (https://github.com/ansible-collections/community.aws/pull/2531).
+- secretsmanager_secret - Fix race condition where a description update was not reflected in the returned secret due to AWS Secrets Manager propagation delay. The module now polls until the description change is propagated before returning (https://github.com/ansible-collections/community.aws/pull/2560).
+- secretsmanager_secret - Fix race condition where tag updates were not reflected in returned secret due to AWS propagation delay. The module now polls until tag changes are propagated before returning (https://github.com/ansible-collections/community.aws/pull/2548).
+
 v11.2.2
 =======
 
