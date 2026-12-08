@@ -4581,9 +4581,18 @@ releases:
     changes:
       bugfixes:
       - secretsmanager_secret - Fix check mode idempotency for tag operations (https://github.com/ansible-collections/community.aws/pull/2531).
-      release_summary: This patch release includes a bugfix for the ``secretsmanager_secret``
+      - secretsmanager_secret - Fix race condition where a description update was not
+        reflected in the returned secret due to AWS Secrets Manager propagation delay.
+        The module now polls until the description change is propagated before returning
+        (https://github.com/ansible-collections/community.aws/pull/2560).
+      - secretsmanager_secret - Fix race condition where tag updates were not reflected
+        in returned secret due to AWS propagation delay. The module now polls until
+        tag changes are propagated before returning (https://github.com/ansible-collections/community.aws/pull/2548).
+      release_summary: This patch release includes bugfixes for the ``secretsmanager_secret``
         module.
     fragments:
     - 11.2.3.yml
     - 2531-secretsmanager-check-mode.yml
+    - secretsmanager-description-propagation.yml
+    - secretsmanager-tag-propagation.yml
     release_date: '2026-12-08'
