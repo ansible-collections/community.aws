@@ -4586,4 +4586,4 @@ releases:
     fragments:
     - 11.2.3.yml
     - 2531-secretsmanager-check-mode.yml
-    release_date: '2026-12-07'
+    release_date: '2026-12-08'
