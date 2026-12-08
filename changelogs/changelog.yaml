@@ -4555,6 +4555,57 @@ releases:
     - deprecate-inspector-classic.yml
     - s3_cors-improvements.yml
     release_date: '2026-10-06'
+  11.2.1:
+    changes:
+      bugfixes:
+      - eks_nodegroup - Fixed check mode to correctly report changed status when validating
+        tags, labels, and taints. Fixed label comparison to detect value changes.
+        Fixed sequential update operations by waiting for nodegroup to return to ACTIVE
+        state after updating scaling/launch template configuration before attempting
+        to update labels, taints, or tags. Fixed wait handling in check mode to avoid
+        unnecessary waits when no actual changes were made (https://github.com/ansible-collections/community.aws/pull/2505).
+      - eks_nodegroup - Fixed integration tests by removing unsupported ``create_instance_profile``
+        parameter from IAM role tasks (https://github.com/ansible-collections/community.aws/pull/2505).
+      - integration tests - Remove unsupported ``create_instance_profile`` and ``delete_instance_profile``
+        parameters from iam_role tasks (https://github.com/ansible-collections/community.aws/pull/2500).
+      release_summary: This patch release includes bugfixes for the ``eks_nodegroup``
+        module.
+    fragments:
+    - 11.2.1.yml
+    - 20261008-eks-nodegroup-fixes.yml
+    - integration-test-iam-role-params.yml
+    release_date: '2026-11-03'
+  11.2.2:
+    changes:
+      bugfixes:
+      - Fix ``COMMUNITY_AWS_COLLECTION_VERSION`` in ``plugins/module_utils/common.py``,
+        which was not updated during the 11.2.1 release and still reported the collection
+        version as ``11.2.0`` in the AWS API user-agent string.
+      release_summary: This patch release fixes the ``COMMUNITY_AWS_COLLECTION_VERSION``
+        constant that was not updated during the 11.2.1 release.
+    fragments:
+    - 11.2.2.yml
+    - 20261103-fix-collection-version-constant.yml
+    release_date: '2026-11-04'
+  11.2.3:
+    changes:
+      bugfixes:
+      - secretsmanager_secret - Fix check mode idempotency for tag operations (https://github.com/ansible-collections/community.aws/pull/2531).
+      - secretsmanager_secret - Fix race condition where a description update was not
+        reflected in the returned secret due to AWS Secrets Manager propagation delay.
+        The module now polls until the description change is propagated before returning
+        (https://github.com/ansible-collections/community.aws/pull/2560).
+      - secretsmanager_secret - Fix race condition where tag updates were not reflected
+        in returned secret due to AWS propagation delay. The module now polls until
+        tag changes are propagated before returning (https://github.com/ansible-collections/community.aws/pull/2548).
+      release_summary: This patch release includes bugfixes for the ``secretsmanager_secret``
+        module.
+    fragments:
+    - 11.2.3.yml
+    - 2531-secretsmanager-check-mode.yml
+    - secretsmanager-description-propagation.yml
+    - secretsmanager-tag-propagation.yml
+    release_date: '2026-12-08'
   12.0.0:
     changes:
       breaking_changes:
@@ -4620,57 +4671,6 @@ releases:
     - integration-test-iam-role-params.yml
     - python39-requirements.yml
     release_date: '2026-10-13'
-  11.2.1:
-    changes:
-      bugfixes:
-      - eks_nodegroup - Fixed check mode to correctly report changed status when validating
-        tags, labels, and taints. Fixed label comparison to detect value changes.
-        Fixed sequential update operations by waiting for nodegroup to return to ACTIVE
-        state after updating scaling/launch template configuration before attempting
-        to update labels, taints, or tags. Fixed wait handling in check mode to avoid
-        unnecessary waits when no actual changes were made (https://github.com/ansible-collections/community.aws/pull/2505).
-      - eks_nodegroup - Fixed integration tests by removing unsupported ``create_instance_profile``
-        parameter from IAM role tasks (https://github.com/ansible-collections/community.aws/pull/2505).
-      - integration tests - Remove unsupported ``create_instance_profile`` and ``delete_instance_profile``
-        parameters from iam_role tasks (https://github.com/ansible-collections/community.aws/pull/2500).
-      release_summary: This patch release includes bugfixes for the ``eks_nodegroup``
-        module.
-    fragments:
-    - 11.2.1.yml
-    - 20261008-eks-nodegroup-fixes.yml
-    - integration-test-iam-role-params.yml
-    release_date: '2026-11-03'
-  11.2.2:
-    changes:
-      bugfixes:
-      - Fix ``COMMUNITY_AWS_COLLECTION_VERSION`` in ``plugins/module_utils/common.py``,
-        which was not updated during the 11.2.1 release and still reported the collection
-        version as ``11.2.0`` in the AWS API user-agent string.
-      release_summary: This patch release fixes the ``COMMUNITY_AWS_COLLECTION_VERSION``
-        constant that was not updated during the 11.2.1 release.
-    fragments:
-    - 11.2.2.yml
-    - 20261103-fix-collection-version-constant.yml
-    release_date: '2026-11-04'
-  11.2.3:
-    changes:
-      bugfixes:
-      - secretsmanager_secret - Fix check mode idempotency for tag operations (https://github.com/ansible-collections/community.aws/pull/2531).
-      - secretsmanager_secret - Fix race condition where a description update was not
-        reflected in the returned secret due to AWS Secrets Manager propagation delay.
-        The module now polls until the description change is propagated before returning
-        (https://github.com/ansible-collections/community.aws/pull/2560).
-      - secretsmanager_secret - Fix race condition where tag updates were not reflected
-        in returned secret due to AWS propagation delay. The module now polls until
-        tag changes are propagated before returning (https://github.com/ansible-collections/community.aws/pull/2548).
-      release_summary: This patch release includes bugfixes for the ``secretsmanager_secret``
-        module.
-    fragments:
-    - 11.2.3.yml
-    - 2531-secretsmanager-check-mode.yml
-    - secretsmanager-description-propagation.yml
-    - secretsmanager-tag-propagation.yml
-    release_date: '2026-12-08'
   12.1.0:
     changes:
       bugfixes:
