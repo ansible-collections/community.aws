@@ -4668,4 +4668,4 @@ releases:
     - 2530-secretsmanager-replica-lifecycle.yml
     - 2531-secretsmanager-check-mode.yml
     - secretsmanager-tag-propagation.yml
-    release_date: '2026-12-07'
+    release_date: '2026-12-08'
