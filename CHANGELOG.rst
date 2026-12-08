@@ -10,7 +10,7 @@ v12.1.0
 Release Summary
 ---------------
 
-This minor release adds secret replica lifecycle management to the ``secretsmanager_secret`` module and includes bugfixes for tag propagation and check mode idempotency in the same module.
+This minor release adds secret replica lifecycle management to the ``secretsmanager_secret`` module and includes bugfixes for tag and description propagation and check mode idempotency in the same module.
 
 Minor Changes
 -------------
@@ -24,6 +24,7 @@ Bugfixes
 --------
 
 - secretsmanager_secret - Fix check mode idempotency for tag operations (https://github.com/ansible-collections/community.aws/pull/2531).
+- secretsmanager_secret - Fix race condition where a description update was not reflected in the returned secret due to AWS Secrets Manager propagation delay. The module now polls until the description change is propagated before returning (https://github.com/ansible-collections/community.aws/pull/2560).
 - secretsmanager_secret - Fix race condition where tag updates were not reflected in returned secret due to AWS propagation delay. The module now polls until tag changes are propagated before returning, honoring the existing O(wait_timeout) parameter (https://github.com/ansible-collections/community.aws/pull/2548).
 
 v12.0.0
