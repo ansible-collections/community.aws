@@ -618,6 +618,7 @@ def main():
         else:
             result = "secret does not exist"
     if state == "present":
+        secret_updated = False
         tags_updated = False
         expected_tags = {}
         if current_secret is None:
@@ -635,6 +636,7 @@ def main():
                 if overwrite:
                     result = secrets_mgr.update_secret(secret)
                     changed = True
+                    secret_updated = True
             if not rotation_match(secret, current_secret):
                 result = secrets_mgr.update_rotation(secret)
                 changed = True
@@ -679,18 +681,35 @@ def main():
                 secrets_mgr.remove_replication(secret.name, regions_to_remove_replication)
                 changed = True
 
-        # Wait for tag updates to propagate before fetching the secret
-        if tags_updated:
+        # AWS Secrets Manager is eventually consistent: a description or tag set that
+        # was just written may not be reflected by the immediately following
+        # describe_secret call. Wait for both to propagate before fetching the secret.
+        # Only wait on the description when a non-empty one was explicitly set, otherwise
+        # updating a secret without a description (leaving an existing one unchanged) would
+        # wait for a change that never comes.
+        wait_for_description = secret_updated and bool(secret.description)
+
+        if wait_for_description or tags_updated:
             # stable-11 has no wait_timeout module option; use the same default (60s) as #2548.
             wait_timeout = 60
+
+            def _updates_propagated(current):
+                if current is None:
+                    return False
+                if wait_for_description and current.get("Description", "") != secret.description:
+                    return False
+                if tags_updated and boto3_tag_list_to_ansible_dict(current.get("Tags", [])) != expected_tags:
+                    return False
+                return True
+
             updated_secret = wait_for_secret_condition(
                 secrets_mgr,
                 secret.name,
-                lambda s: boto3_tag_list_to_ansible_dict(s.get("Tags", [])) == expected_tags,
+                _updates_propagated,
                 wait_timeout,
             )
             if not updated_secret:
-                module.fail_json(msg=f"Timeout waiting for tag updates to propagate after {wait_timeout} seconds")
+                module.fail_json(msg=f"Timeout waiting for secret updates to propagate after {wait_timeout} seconds")
         else:
             updated_secret = secrets_mgr.get_secret(secret.name)
 
