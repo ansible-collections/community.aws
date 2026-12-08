@@ -4640,3 +4640,32 @@ releases:
     - 20261008-eks-nodegroup-fixes.yml
     - integration-test-iam-role-params.yml
     release_date: '2026-11-03'
+  12.1.0:
+    changes:
+      bugfixes:
+      - secretsmanager_secret - Fix check mode idempotency for tag operations (https://github.com/ansible-collections/community.aws/pull/2531).
+      - secretsmanager_secret - Fix race condition where tag updates were not reflected
+        in returned secret due to AWS propagation delay. The module now polls until
+        tag changes are propagated before returning, honoring the existing O(wait_timeout)
+        parameter (https://github.com/ansible-collections/community.aws/pull/2548).
+      minor_changes:
+      - secretsmanager_secret - add ``remove_replica_regions`` parameter to specify
+        regions from which to remove replication via ``replication_action=remove_regions``
+        (https://github.com/ansible-collections/community.aws/pull/2530).
+      - secretsmanager_secret - add ``replication_action`` parameter to manage the
+        lifecycle of secret replicas, supporting ``promote_replica`` and ``remove_regions``
+        (https://github.com/ansible-collections/community.aws/pull/2530).
+      - secretsmanager_secret - add ``target_region`` parameter to specify the AWS
+        region when promoting a replica via ``replication_action=promote_replica``
+        (https://github.com/ansible-collections/community.aws/pull/2530).
+      - secretsmanager_secret - add ``wait_timeout`` parameter to control how long
+        to wait, in seconds, for a ``replication_action`` change to propagate (https://github.com/ansible-collections/community.aws/pull/2530).
+      release_summary: This minor release adds secret replica lifecycle management
+        to the ``secretsmanager_secret`` module and includes bugfixes for tag propagation
+        and check mode idempotency in the same module.
+    fragments:
+    - 12.1.0.yml
+    - 2530-secretsmanager-replica-lifecycle.yml
+    - 2531-secretsmanager-check-mode.yml
+    - secretsmanager-tag-propagation.yml
+    release_date: '2026-12-07'
