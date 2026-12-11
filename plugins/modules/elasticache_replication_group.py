@@ -17,6 +17,7 @@ extends_documentation_fragment:
   - amazon.aws.common.modules
   - amazon.aws.region.modules
   - amazon.aws.boto3
+  - amazon.aws.tags
 options:
   replication_group_id:
     description:
@@ -84,6 +85,15 @@ options:
       - For an existing group, change to V(preferred) before changing to V(required).
     type: str
     choices: [preferred, required]
+  at_rest_encryption_enabled:
+    description:
+      - Whether to enable encryption at rest when creating the replication group.
+    type: bool
+  auth_token:
+    description:
+      - AUTH token to set when creating the replication group.
+      - Requires O(transit_encryption_enabled=true).
+    type: str
   cache_parameter_group_name:
     description:
       - Name of the cache parameter group to associate with the replication group.
@@ -106,6 +116,18 @@ options:
     description:
       - Port on which cache nodes listen. Used when creating the group.
     type: int
+  snapshot_retention_limit:
+    description:
+      - Number of days to retain automatic snapshots. Set to V(0) to disable automatic snapshots.
+    type: int
+  snapshot_window:
+    description:
+      - Daily UTC time range for automatic snapshots, in C(hh:mm-hh:mm) format.
+    type: str
+  preferred_maintenance_window:
+    description:
+      - Weekly UTC time range for maintenance, in C(ddd:hh:mm-ddd:hh:mm) format.
+    type: str
   retain_primary_cluster:
     description:
       - Whether to retain the primary cache cluster when deleting the replication group.
@@ -139,11 +161,16 @@ EXAMPLES = r"""
     security_group_ids:
       - sg-0123456789abcdef0
     transit_encryption_enabled: true
+    at_rest_encryption_enabled: true
 
-- name: Update the description
+- name: Set snapshot and maintenance windows
   community.aws.elasticache_replication_group:
     replication_group_id: app-cache
-    description: Shared application cache
+    snapshot_retention_limit: 7
+    snapshot_window: "04:00-05:00"
+    preferred_maintenance_window: "sun:05:00-sun:06:00"
+    tags:
+      Application: shared
 
 - name: Delete a replication group
   community.aws.elasticache_replication_group:
@@ -188,6 +215,9 @@ from ansible.module_utils.common.dict_transformations import camel_dict_to_snake
 
 from ansible_collections.amazon.aws.plugins.module_utils.botocore import is_boto3_error_code
 from ansible_collections.amazon.aws.plugins.module_utils.modules import AnsibleAWSModule
+from ansible_collections.amazon.aws.plugins.module_utils.tagging import ansible_dict_to_boto3_tag_list
+from ansible_collections.amazon.aws.plugins.module_utils.tagging import boto3_tag_list_to_ansible_dict
+from ansible_collections.amazon.aws.plugins.module_utils.tagging import compare_aws_tags
 
 GROUP_PROPERTIES = {
     "description": ("ReplicationGroupDescription", "Description"),
@@ -196,12 +226,15 @@ GROUP_PROPERTIES = {
     "multi_az_enabled": ("MultiAZEnabled", "MultiAZ"),
     "transit_encryption_enabled": ("TransitEncryptionEnabled", "TransitEncryptionEnabled"),
     "transit_encryption_mode": ("TransitEncryptionMode", "TransitEncryptionMode"),
+    "snapshot_retention_limit": ("SnapshotRetentionLimit", "SnapshotRetentionLimit"),
+    "snapshot_window": ("SnapshotWindow", "SnapshotWindow"),
 }
 MEMBER_PROPERTIES = {
     "engine_version": "EngineVersion",
     "cache_parameter_group_name": "CacheParameterGroupName",
     "cache_security_groups": "CacheSecurityGroupNames",
     "security_group_ids": "SecurityGroupIds",
+    "preferred_maintenance_window": "PreferredMaintenanceWindow",
 }
 CREATE_ONLY_PROPERTIES = {
     "engine": "Engine",
@@ -211,6 +244,8 @@ CREATE_ONLY_PROPERTIES = {
     "cluster_mode": "ClusterMode",
     "cache_subnet_group_name": "CacheSubnetGroupName",
     "port": "Port",
+    "at_rest_encryption_enabled": "AtRestEncryptionEnabled",
+    "auth_token": "AuthToken",
 }
 
 
@@ -288,6 +323,10 @@ class ReplicationGroupManager:
         missing = [option for option in ("description", "node_type") if not self.params[option]]
         if missing:
             self.module.fail_json(msg=f"Creating a replication group requires {', '.join(missing)}.")
+        if self.params["auth_token"] is not None and not self.params["transit_encryption_enabled"]:
+            self.module.fail_json(
+                msg="auth_token requires transit_encryption_enabled when creating a replication group."
+            )
         if self.module.check_mode:
             return True
 
@@ -297,6 +336,8 @@ class ReplicationGroupManager:
             **{option: request for option, (request, _) in GROUP_PROPERTIES.items()},
         }
         request = {key: self.params[option] for option, key in options.items() if self.params[option] is not None}
+        if self.params["tags"]:
+            request["Tags"] = ansible_dict_to_boto3_tag_list(self.params["tags"])
         self.group = self.client.create_replication_group(ReplicationGroupId=self.group_id, **request)[
             "ReplicationGroup"
         ]
@@ -324,6 +365,10 @@ class ReplicationGroupManager:
             current = member.get("CacheParameterGroup", {}).get("CacheParameterGroupName")
             if current != desired["cache_parameter_group_name"]:
                 changes["CacheParameterGroupName"] = desired["cache_parameter_group_name"]
+        if "preferred_maintenance_window" in desired:
+            window = desired["preferred_maintenance_window"]
+            if member.get("PreferredMaintenanceWindow", "").lower() != window.lower():
+                changes["PreferredMaintenanceWindow"] = window
         for option, list_key, id_key in (
             ("cache_security_groups", "CacheSecurityGroups", "CacheSecurityGroupName"),
             ("security_group_ids", "SecurityGroups", "SecurityGroupId"),
@@ -331,6 +376,23 @@ class ReplicationGroupManager:
             if option in desired and set(desired[option]) != {group[id_key] for group in member.get(list_key, [])}:
                 changes[MEMBER_PROPERTIES[option]] = desired[option]
         return changes
+
+    def update_tags(self):
+        desired = self.params["tags"]
+        if desired is None:
+            return False
+
+        arn = self.group["ARN"]
+        current = boto3_tag_list_to_ansible_dict(
+            self.client.list_tags_for_resource(ResourceName=arn).get("TagList", [])
+        )
+        to_add, to_remove = compare_aws_tags(current, desired, purge_tags=self.params["purge_tags"])
+        if not self.module.check_mode:
+            if to_remove:
+                self.client.remove_tags_from_resource(ResourceName=arn, TagKeys=to_remove)
+            if to_add:
+                self.client.add_tags_to_resource(ResourceName=arn, Tags=ansible_dict_to_boto3_tag_list(to_add))
+        return bool(to_add or to_remove)
 
     def modify(self):
         current = dict(self.group)
@@ -349,15 +411,14 @@ class ReplicationGroupManager:
                 )
             changes["TransitEncryptionMode"] = "preferred"
         changes.update(self.member_changes())
-        if not changes:
-            return False
-        if not self.module.check_mode:
+        tags_changed = self.update_tags()
+        if changes and not self.module.check_mode:
             self.group = self.client.modify_replication_group(
                 ReplicationGroupId=self.group_id, ApplyImmediately=True, **changes
             )["ReplicationGroup"]
             if self.wait:
                 self.wait_for("available")
-        return True
+        return bool(changes) or tags_changed
 
     def ensure_absent(self):
         status = self.group.get("Status")
@@ -406,11 +467,18 @@ def main():
             multi_az_enabled=dict(type="bool"),
             transit_encryption_enabled=dict(type="bool"),
             transit_encryption_mode=dict(type="str", choices=["preferred", "required"]),
+            at_rest_encryption_enabled=dict(type="bool"),
+            auth_token=dict(type="str", no_log=True),
             cache_parameter_group_name=dict(type="str"),
             cache_subnet_group_name=dict(type="str"),
             cache_security_groups=dict(type="list", elements="str"),
             security_group_ids=dict(type="list", elements="str"),
             port=dict(type="int"),
+            snapshot_retention_limit=dict(type="int"),
+            snapshot_window=dict(type="str"),
+            preferred_maintenance_window=dict(type="str"),
+            tags=dict(type="dict", aliases=["resource_tags"]),
+            purge_tags=dict(type="bool", default=True),
             retain_primary_cluster=dict(type="bool"),
             wait=dict(type="bool", default=True),
             wait_timeout=dict(type="int", default=1200),

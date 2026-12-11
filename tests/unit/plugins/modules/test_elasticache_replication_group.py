@@ -34,6 +34,13 @@ def test_create_valkey(module):
         node_type="cache.t3.micro",
         num_cache_clusters=1,
         automatic_failover_enabled=False,
+        transit_encryption_enabled=True,
+        at_rest_encryption_enabled=True,
+        auth_token="example-test-token",
+        snapshot_retention_limit=0,
+        snapshot_window="04:00-05:00",
+        preferred_maintenance_window="sun:05:00-sun:06:00",
+        tags={"Application": "test"},
     )
     client = module.client.return_value
     client.describe_replication_groups.return_value = {"ReplicationGroups": []}
@@ -50,6 +57,13 @@ def test_create_valkey(module):
         CacheNodeType="cache.t3.micro",
         NumCacheClusters=1,
         AutomaticFailoverEnabled=False,
+        TransitEncryptionEnabled=True,
+        AtRestEncryptionEnabled=True,
+        AuthToken="example-test-token",
+        SnapshotRetentionLimit=0,
+        SnapshotWindow="04:00-05:00",
+        PreferredMaintenanceWindow="sun:05:00-sun:06:00",
+        Tags=[{"Key": "Application", "Value": "test"}],
     )
 
 
@@ -67,8 +81,11 @@ def test_uses_member_cluster_to_compare_engine_version_and_security_groups(modul
         engine_version="7.2",
         security_group_ids=["sg-a", "sg-b"],
         cache_parameter_group_name="default.valkey7",
+        preferred_maintenance_window="sun:05:00-sun:06:00",
+        snapshot_retention_limit=7,
+        snapshot_window="04:00-05:00",
     )
-    describe_group(module, MemberClusters=["test-rg-001"])
+    describe_group(module, MemberClusters=["test-rg-001"], SnapshotRetentionLimit=7, SnapshotWindow="04:00-05:00")
     manager = ReplicationGroupManager(module)
     manager.client.describe_cache_clusters.return_value = {
         "CacheClusters": [
@@ -76,22 +93,44 @@ def test_uses_member_cluster_to_compare_engine_version_and_security_groups(modul
                 "EngineVersion": "7.2.6",
                 "SecurityGroups": [{"SecurityGroupId": "sg-b"}, {"SecurityGroupId": "sg-a"}],
                 "CacheParameterGroup": {"CacheParameterGroupName": "default.valkey7"},
+                "PreferredMaintenanceWindow": "sun:05:00-sun:06:00",
             }
         ]
     }
 
     assert manager.ensure_present() is False
     manager.client.describe_cache_clusters.assert_called_once_with(CacheClusterId="test-rg-001")
+    manager.client.list_tags_for_resource.assert_not_called()
     manager.client.modify_replication_group.assert_not_called()
 
 
 @pytest.mark.parametrize("check_mode", [True, False])
 def test_modifies_only_changed_fields(module, check_mode):
     module.check_mode = check_mode
-    module.params.update(description="new", automatic_failover_enabled=True, multi_az_enabled=False)
-    describe_group(module, Description="old", AutomaticFailover="disabled", MultiAZ="disabled")
+    module.params.update(
+        description="new",
+        automatic_failover_enabled=True,
+        multi_az_enabled=False,
+        at_rest_encryption_enabled=True,
+        auth_token="example-test-token",
+        snapshot_retention_limit=0,
+        snapshot_window="04:00-05:00",
+        preferred_maintenance_window="sun:05:00-sun:06:00",
+    )
+    describe_group(
+        module,
+        Description="old",
+        AutomaticFailover="disabled",
+        MultiAZ="disabled",
+        SnapshotRetentionLimit=7,
+        SnapshotWindow="03:00-04:00",
+        MemberClusters=["test-rg-001"],
+    )
     manager = ReplicationGroupManager(module)
     manager.client.modify_replication_group.return_value = {"ReplicationGroup": {"Status": "modifying"}}
+    manager.client.describe_cache_clusters.return_value = {
+        "CacheClusters": [{"PreferredMaintenanceWindow": "mon:05:00-mon:06:00"}]
+    }
 
     assert manager.ensure_present() is True
     if check_mode:
@@ -102,7 +141,49 @@ def test_modifies_only_changed_fields(module, check_mode):
             ApplyImmediately=True,
             ReplicationGroupDescription="new",
             AutomaticFailoverEnabled=True,
+            SnapshotRetentionLimit=0,
+            SnapshotWindow="04:00-05:00",
+            PreferredMaintenanceWindow="sun:05:00-sun:06:00",
         )
+
+
+@pytest.mark.parametrize(
+    "tags, purge_tags, check_mode, changed",
+    [
+        ({"Application": "new"}, True, False, True),
+        ({"Application": "new"}, True, True, True),
+        ({"Application": "old"}, False, False, False),
+        ({}, True, False, True),
+    ],
+)
+def test_reconciles_tags_without_modifying_group(module, tags, purge_tags, check_mode, changed):
+    module.check_mode = check_mode
+    module.params.update(tags=tags, purge_tags=purge_tags)
+    arn = "arn:aws:elasticache:us-east-1:123456789012:replicationgroup:test-rg"
+    describe_group(module, ARN=arn)
+    manager = ReplicationGroupManager(module)
+    manager.client.list_tags_for_resource.return_value = {
+        "TagList": [
+            {"Key": "Application", "Value": "old"},
+            {"Key": "Extra", "Value": "value"},
+            {"Key": "aws:reserved", "Value": "value"},
+        ]
+    }
+
+    assert manager.ensure_present() is changed
+    manager.client.list_tags_for_resource.assert_called_once_with(ResourceName=arn)
+    manager.client.modify_replication_group.assert_not_called()
+    if changed and not check_mode:
+        keys = ["Extra"] if tags else ["Application", "Extra"]
+        manager.client.remove_tags_from_resource.assert_called_once_with(ResourceName=arn, TagKeys=keys)
+    else:
+        manager.client.remove_tags_from_resource.assert_not_called()
+    if tags == {"Application": "new"} and not check_mode:
+        manager.client.add_tags_to_resource.assert_called_once_with(
+            ResourceName=arn, Tags=[{"Key": "Application", "Value": "new"}]
+        )
+    else:
+        manager.client.add_tags_to_resource.assert_not_called()
 
 
 def test_waits_for_snapshotting_group_before_checking_for_changes(module):

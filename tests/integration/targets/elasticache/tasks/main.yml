@@ -229,10 +229,13 @@
             automatic_failover_enabled: false
             multi_az_enabled: false
             transit_encryption_enabled: false
+            at_rest_encryption_enabled: true
             port: "{{ elasticache_redis_port }}"
             cache_subnet_group_name: "{{ elasticache_subnet_group_name }}"
             security_group_ids:
               - "{{ elasticache_valkey_sg.group_id }}"
+            tags:
+              Application: elasticache-test
           check_mode: true
           register: valkey_create_check
 
@@ -244,17 +247,22 @@
           community.aws.elasticache_replication_group: *valkey_options
           register: valkey_create_again
 
-        - name: Predict a description change in check mode
+        - name: Predict configuration changes in check mode
           community.aws.elasticache_replication_group: &valkey_update
             description: Updated Valkey integration test replication group
+            snapshot_retention_limit: 1
+            snapshot_window: "04:00-05:00"
+            preferred_maintenance_window: "sun:05:00-sun:06:00"
+            tags:
+              Application: elasticache-test-updated
           check_mode: true
           register: valkey_update_check
 
-        - name: Update the description
+        - name: Update the replication group
           community.aws.elasticache_replication_group: *valkey_update
           register: valkey_update
 
-        - name: Reapply the new description
+        - name: Reapply the updated configuration
           community.aws.elasticache_replication_group: *valkey_update
           register: valkey_update_again
 
@@ -283,11 +291,14 @@
               - valkey_create.replication_group.replication_group_id == elasticache_valkey_test_name
               - valkey_create.replication_group.status == "available"
               - not valkey_create.replication_group.transit_encryption_enabled
+              - valkey_create.replication_group.at_rest_encryption_enabled
               - valkey_create_again is not changed
               - valkey_update_check is changed
               - valkey_update_check.replication_group.description == valkey_create.replication_group.description
               - valkey_update is changed
               - valkey_update.replication_group.description == "Updated Valkey integration test replication group"
+              - valkey_update.replication_group.snapshot_retention_limit == 1
+              - valkey_update.replication_group.snapshot_window == "04:00-05:00"
               - valkey_update_again is not changed
               - valkey_delete_check is changed
               - valkey_delete is changed
