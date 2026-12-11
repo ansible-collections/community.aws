@@ -1,0 +1,2 @@
+minor_changes:
+  - ses_identity - Add ``mail_from_domain`` and ``behavior_on_mx_failure`` options to manage the custom MAIL FROM domain of an identity, and return its ``mail_from_attributes`` (https://github.com/ansible-collections/community.aws/pull/2571).
