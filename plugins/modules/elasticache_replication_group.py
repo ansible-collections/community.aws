@@ -334,7 +334,7 @@ class ReplicationGroupManager:
         options = {
             **CREATE_ONLY_PROPERTIES,
             **MEMBER_PROPERTIES,
-            **{option: request for option, (request, _) in GROUP_PROPERTIES.items()},
+            **{option: request for option, (request, _response) in GROUP_PROPERTIES.items()},
         }
         request = {key: self.params[option] for option, key in options.items() if self.params[option] is not None}
         if self.params["tags"]:
