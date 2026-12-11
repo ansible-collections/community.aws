@@ -56,6 +56,10 @@
               - OPTIONS
               - HEAD
               - GET
+          access_control_allow_headers:
+            items:
+              - X-Custom-Header
+          access_control_allow_credentials: false
           access_control_max_age_sec: 1800
           origin_override: true
         security_headers_config:
@@ -73,6 +77,57 @@
           - update_result is changed
           - update_result.response_headers_policy.response_headers_policy_config.cors_config.access_control_max_age_sec == 1800
 
+    - name: Rerun the update in check mode to ensure idempotence
+      cloudfront_response_headers_policy:
+        name: "{{ resource_prefix }}-my-header-policy"
+        comment: Created by Ansible test
+        cors_config:
+          access_control_allow_origins:
+            items:
+              - 'https://foo.com/bar'
+              - 'https://bar.com/foo'
+          access_control_allow_methods:
+            items:
+              - OPTIONS
+              - HEAD
+              - GET
+          access_control_allow_headers:
+            items:
+              - X-Custom-Header
+          access_control_allow_credentials: false
+          access_control_max_age_sec: 1800
+          origin_override: true
+        security_headers_config:
+          content_type_options:
+            override: true
+        custom_headers_config:
+          items:
+            - { header: 'X-Test-Header', value: 'Foo', override: true }
+        state: present
+      check_mode: true
+      register: rerun_update_result
+
+    - name: Assert no change in check mode
+      assert:
+        that:
+          - rerun_update_result is not changed
+
+    - name: Drop cors_config and custom_headers_config in check mode
+      cloudfront_response_headers_policy:
+        name: "{{ resource_prefix }}-my-header-policy"
+        comment: Created by Ansible test
+        security_headers_config:
+          content_type_options:
+            override: true
+        state: present
+      check_mode: true
+      register: removal_result
+
+    - name: Assert removing sections is a change
+      assert:
+        that:
+          - removal_result is changed
+
     - name: Ensure policy is deleted
       cloudfront_response_headers_policy:
         name: "{{ resource_prefix }}-my-header-policy"
@@ -85,7 +140,7 @@
         that:
           - delete_result is changed
           - delete_result is not failed
-          - update_result.response_headers_policy is undefined
+          - delete_result.response_headers_policy is undefined
 
   always:
 
@@ -93,4 +148,4 @@
       cloudfront_response_headers_policy:
         name: "{{ resource_prefix }}-my-header-policy"
         state: absent
-        ignore_errors: true
+      ignore_errors: true

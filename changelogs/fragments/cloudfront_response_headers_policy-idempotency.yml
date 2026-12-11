@@ -1,0 +1,3 @@
+bugfixes:
+  - cloudfront_response_headers_policy - Fix the module reporting a change and updating the policy on every run. It now skips the update when the existing policy already holds the requested values, also in check mode (https://github.com/ansible-collections/community.aws/pull/PRNUM).
+  - cloudfront_response_headers_policy - Fix the integration tests never running, as the tasks directory was misnamed (https://github.com/ansible-collections/community.aws/pull/PRNUM).
