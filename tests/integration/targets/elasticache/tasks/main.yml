@@ -2,11 +2,12 @@
 
 - name: Integration testing for the elasticache module
   module_defaults:
-    group/aws:
+    group/amazon.aws.aws: &aws_defaults
       access_key: '{{ aws_access_key }}'
       secret_key: '{{ aws_secret_key }}'
       session_token: '{{ security_token | default(omit) }}'
       region: '{{ aws_region }}'
+    group/community.aws.aws: *aws_defaults
   collections:
     - amazon.aws
   block:
@@ -200,7 +201,7 @@
       tags:
         - redis
 
-    - name: Create Valkey replication group on Elasticache in VPC subnets
+    - name: Create a security group for Valkey
       ec2_security_group:
         name: "{{ elasticache_valkey_sg_name }}"
         description: Allow access to Elasticache Valkey for integration tests
@@ -209,39 +210,89 @@
           - proto: tcp
             from_port: "{{ elasticache_redis_port }}"
             to_port: "{{ elasticache_redis_port }}"
-            cidr_ip: 10.31.0.0/16
+            cidr_ip: "{{ vpc_cidr }}"
       register: elasticache_valkey_sg
       tags:
         - valkey
 
-    - name: Create Valkey replication group on Elasticache in VPC subnets
-      elasticache:
-        name: "{{ elasticache_valkey_test_name }}"
-        replication_group: true
-        replication_group_options:
-          replication_group_description: "Valkey replication group for integration tests"
-          num_cache_clusters: 1
-          transit_encryption_enabled: false
-        engine: valkey
-        node_type: cache.t3.micro
-        cache_port: "{{ elasticache_redis_port }}"
-        cache_subnet_group: "{{ elasticache_subnet_group_name }}"
-        security_group_ids:
-          - "{{ elasticache_valkey_sg.group_id }}"
-        state: present
-      register: elasticache_valkey
-      tags:
-        - valkey
+    - name: Exercise the Valkey replication group lifecycle
+      module_defaults:
+        community.aws.elasticache_replication_group:
+          replication_group_id: "{{ elasticache_valkey_test_name }}"
+      block:
+        - name: Predict creation in check mode
+          community.aws.elasticache_replication_group: &valkey_options
+            description: Valkey replication group for integration tests
+            engine: valkey
+            node_type: cache.t3.micro
+            num_cache_clusters: 1
+            automatic_failover_enabled: false
+            multi_az_enabled: false
+            transit_encryption_enabled: false
+            port: "{{ elasticache_redis_port }}"
+            cache_subnet_group_name: "{{ elasticache_subnet_group_name }}"
+            security_group_ids:
+              - "{{ elasticache_valkey_sg.group_id }}"
+          check_mode: true
+          register: valkey_create_check
 
-    - name: Assert that task worked
-      assert:
-        that:
-          - elasticache_valkey is changed
-          - elasticache_valkey.elasticache.data is defined
-          - elasticache_valkey.elasticache.name == elasticache_valkey_test_name
-          - elasticache_valkey.elasticache.data.ReplicationGroupId == elasticache_valkey_test_name
-          - elasticache_valkey.elasticache.data.Status == "available"
-          - elasticache_valkey.elasticache.data.TransitEncryptionEnabled == false
+        - name: Create the Valkey replication group
+          community.aws.elasticache_replication_group: *valkey_options
+          register: valkey_create
+
+        - name: Reapply the Valkey configuration
+          community.aws.elasticache_replication_group: *valkey_options
+          register: valkey_create_again
+
+        - name: Predict a description change in check mode
+          community.aws.elasticache_replication_group: &valkey_update
+            description: Updated Valkey integration test replication group
+          check_mode: true
+          register: valkey_update_check
+
+        - name: Update the description
+          community.aws.elasticache_replication_group: *valkey_update
+          register: valkey_update
+
+        - name: Reapply the new description
+          community.aws.elasticache_replication_group: *valkey_update
+          register: valkey_update_again
+
+        - name: Predict deletion in check mode
+          community.aws.elasticache_replication_group:
+            state: absent
+          check_mode: true
+          register: valkey_delete_check
+
+        - name: Delete the Valkey replication group
+          community.aws.elasticache_replication_group:
+            state: absent
+          register: valkey_delete
+
+        - name: Delete the replication group again
+          community.aws.elasticache_replication_group:
+            state: absent
+          register: valkey_delete_again
+
+        - name: Verify the Valkey replication group lifecycle
+          assert:
+            that:
+              - valkey_create_check is changed
+              - valkey_create_check.replication_group == {}
+              - valkey_create is changed
+              - valkey_create.replication_group.replication_group_id == elasticache_valkey_test_name
+              - valkey_create.replication_group.status == "available"
+              - not valkey_create.replication_group.transit_encryption_enabled
+              - valkey_create_again is not changed
+              - valkey_update_check is changed
+              - valkey_update_check.replication_group.description == valkey_create.replication_group.description
+              - valkey_update is changed
+              - valkey_update.replication_group.description == "Updated Valkey integration test replication group"
+              - valkey_update_again is not changed
+              - valkey_delete_check is changed
+              - valkey_delete is changed
+              - valkey_delete.replication_group == {}
+              - valkey_delete_again is not changed
       tags:
         - valkey
 
@@ -258,10 +309,8 @@
         - redis
 
     - name: Make sure test Valkey replication group is deleted again from Elasticache
-      elasticache:
-        name: "{{ elasticache_valkey_test_name }}"
-        replication_group: true
-        engine: valkey
+      community.aws.elasticache_replication_group:
+        replication_group_id: "{{ elasticache_valkey_test_name }}"
         state: absent
       tags:
         - valkey
@@ -270,6 +319,9 @@
       elasticache_subnet_group:
         name: "{{ elasticache_subnet_group_name }}"
         state: absent
+      tags:
+        - redis
+        - valkey
 
     - name: Make sure Redis Security Group is deleted again
       ec2_security_group:
@@ -290,15 +342,24 @@
         vpc_id: "{{ elasticache_vpc.vpc.id }}"
         cidr: "{{ subnet_a_cidr }}"
         state: absent
+      tags:
+        - redis
+        - valkey
 
     - name: Make sure VPC subnet 2 is deleted again
       ec2_vpc_subnet:
         vpc_id: "{{ elasticache_vpc.vpc.id }}"
         cidr: "{{ vpc_cidr_prefix }}.2.0/24"
         state: absent
+      tags:
+        - redis
+        - valkey
 
     - name: Make sure VPC is deleted again (only works if subnets were deleted)
       ec2_vpc_net:
         name: "{{ vpc_name }}"
         cidr_block: "{{ vpc_cidr }}"
         state: absent
+      tags:
+        - redis
+        - valkey

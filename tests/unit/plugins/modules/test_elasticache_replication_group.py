@@ -1,0 +1,160 @@
+# -*- coding: utf-8 -*-
+
+# Copyright: Contributors to the Ansible project
+# GNU General Public License v3.0+ (see COPYING or
+# https://www.gnu.org/licenses/gpl-3.0.txt)
+
+from collections import defaultdict
+from unittest.mock import Mock
+
+import pytest
+
+from ansible_collections.community.aws.plugins.modules import elasticache_replication_group
+from ansible_collections.community.aws.plugins.modules.elasticache_replication_group import ReplicationGroupManager
+
+
+@pytest.fixture
+def module():
+    module = Mock(check_mode=False, fail_json=Mock(side_effect=RuntimeError))
+    module.params = defaultdict(lambda: None, replication_group_id="test-rg", wait=False, wait_timeout=1200)
+    return module
+
+
+def describe_group(module, **properties):
+    module.client.return_value.describe_replication_groups.return_value = {
+        "ReplicationGroups": [{"ReplicationGroupId": "test-rg", "Status": "available", **properties}]
+    }
+
+
+def test_create_valkey(module):
+    module.params.update(
+        replication_group_id="Test-RG",
+        description="Valkey replication group",
+        engine="valkey",
+        node_type="cache.t3.micro",
+        num_cache_clusters=1,
+        automatic_failover_enabled=False,
+    )
+    client = module.client.return_value
+    client.describe_replication_groups.return_value = {"ReplicationGroups": []}
+    client.create_replication_group.return_value = {"ReplicationGroup": {"Status": "creating"}}
+
+    manager = ReplicationGroupManager(module)
+
+    assert manager.ensure_present() is True
+    assert manager.group["Status"] == "creating"
+    client.create_replication_group.assert_called_once_with(
+        ReplicationGroupId="test-rg",
+        ReplicationGroupDescription="Valkey replication group",
+        Engine="valkey",
+        CacheNodeType="cache.t3.micro",
+        NumCacheClusters=1,
+        AutomaticFailoverEnabled=False,
+    )
+
+
+def test_keeps_disabled_failover_and_multi_az(module):
+    module.params.update(automatic_failover_enabled=False, multi_az_enabled=False)
+    describe_group(module, AutomaticFailover="disabled", MultiAZ="disabled")
+    manager = ReplicationGroupManager(module)
+
+    assert manager.ensure_present() is False
+    manager.client.modify_replication_group.assert_not_called()
+
+
+def test_uses_member_cluster_to_compare_engine_version_and_security_groups(module):
+    module.params.update(
+        engine_version="7.2",
+        security_group_ids=["sg-a", "sg-b"],
+        cache_parameter_group_name="default.valkey7",
+    )
+    describe_group(module, MemberClusters=["test-rg-001"])
+    manager = ReplicationGroupManager(module)
+    manager.client.describe_cache_clusters.return_value = {
+        "CacheClusters": [
+            {
+                "EngineVersion": "7.2.6",
+                "SecurityGroups": [{"SecurityGroupId": "sg-b"}, {"SecurityGroupId": "sg-a"}],
+                "CacheParameterGroup": {"CacheParameterGroupName": "default.valkey7"},
+            }
+        ]
+    }
+
+    assert manager.ensure_present() is False
+    manager.client.describe_cache_clusters.assert_called_once_with(CacheClusterId="test-rg-001")
+    manager.client.modify_replication_group.assert_not_called()
+
+
+@pytest.mark.parametrize("check_mode", [True, False])
+def test_modifies_only_changed_fields(module, check_mode):
+    module.check_mode = check_mode
+    module.params.update(description="new", automatic_failover_enabled=True, multi_az_enabled=False)
+    describe_group(module, Description="old", AutomaticFailover="disabled", MultiAZ="disabled")
+    manager = ReplicationGroupManager(module)
+    manager.client.modify_replication_group.return_value = {"ReplicationGroup": {"Status": "modifying"}}
+
+    assert manager.ensure_present() is True
+    if check_mode:
+        manager.client.modify_replication_group.assert_not_called()
+    else:
+        manager.client.modify_replication_group.assert_called_once_with(
+            ReplicationGroupId="test-rg",
+            ApplyImmediately=True,
+            ReplicationGroupDescription="new",
+            AutomaticFailoverEnabled=True,
+        )
+
+
+def test_waits_for_snapshotting_group_before_checking_for_changes(module):
+    module.params["wait"] = True
+    client = module.client.return_value
+    client.describe_replication_groups.side_effect = [
+        {"ReplicationGroups": [{"Status": "snapshotting"}]},
+        {"ReplicationGroups": [{"Status": "available"}]},
+    ]
+    manager = ReplicationGroupManager(module)
+
+    assert manager.ensure_present() is False
+    assert manager.group["Status"] == "available"
+    client.create_replication_group.assert_not_called()
+
+
+def test_does_not_create_over_failed_group(module):
+    describe_group(module, Status="create-failed")
+    manager = ReplicationGroupManager(module)
+
+    with pytest.raises(RuntimeError):
+        manager.ensure_present()
+
+    module.fail_json.assert_called_once_with(msg="Cannot modify replication group test-rg in status create-failed.")
+    manager.client.create_replication_group.assert_not_called()
+
+
+def test_deletes_failed_group_and_waits_for_absence(module):
+    module.params.update(wait=True, retain_primary_cluster=False)
+    client = module.client.return_value
+    client.describe_replication_groups.side_effect = [
+        {"ReplicationGroups": [{"Status": "create-failed"}]},
+        {"ReplicationGroups": []},
+    ]
+    manager = ReplicationGroupManager(module)
+    manager.client.delete_replication_group.return_value = {"ReplicationGroup": {"Status": "deleting"}}
+
+    assert manager.ensure_absent() is True
+    assert manager.group == {}
+    manager.client.delete_replication_group.assert_called_once_with(
+        ReplicationGroupId="test-rg", RetainPrimaryCluster=False
+    )
+
+
+def test_delete_waits_through_stale_available_status(module, monkeypatch):
+    module.params["wait"] = True
+    monkeypatch.setattr(elasticache_replication_group, "sleep", Mock())
+    available = {"ReplicationGroups": [{"Status": "available"}]}
+    client = module.client.return_value
+    client.describe_replication_groups.side_effect = [available, available, {"ReplicationGroups": []}]
+    client.delete_replication_group.return_value = {"ReplicationGroup": {"Status": "deleting"}}
+    manager = ReplicationGroupManager(module)
+
+    assert manager.ensure_absent() is True
+    assert manager.group == {}

@@ -6,3 +6,4 @@ unstable
 # https://docs.aws.amazon.com/AmazonElastiCache/latest/red-ug/ErrorMessages.html#ErrorMessages.INSUFFICIENT_CACHE_CLUSTER_CAPACITY
 
 elasticache_info
+elasticache_replication_group
