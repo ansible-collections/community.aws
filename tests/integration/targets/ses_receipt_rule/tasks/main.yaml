@@ -1,0 +1,171 @@
+---
+- name: ses_receipt_rule integration tests
+  module_defaults:
+    group/aws:
+      access_key: '{{ aws_access_key }}'
+      secret_key: '{{ aws_secret_key }}'
+      session_token: '{{ security_token | default(omit) }}'
+      region: '{{ aws_region }}'
+  block:
+    - name: Create an inactive receipt rule set
+      community.aws.ses_rule_set:
+        name: "{{ rule_set_name }}"
+
+    - name: Create a rule (check mode)
+      community.aws.ses_receipt_rule:
+        rule_set: "{{ rule_set_name }}"
+        name: "{{ rule_name }}"
+        recipients:
+          - "{{ recipient_domain }}"
+        actions:
+          - add_header:
+              header_name: X-Ansible-Test
+              header_value: first
+      register: result
+      check_mode: true
+
+    - name: Assert the rule would be created
+      ansible.builtin.assert:
+        that:
+          - result is changed
+
+    - name: Create a rule
+      community.aws.ses_receipt_rule:
+        rule_set: "{{ rule_set_name }}"
+        name: "{{ rule_name }}"
+        recipients:
+          - "{{ recipient_domain }}"
+        actions:
+          - add_header:
+              header_name: X-Ansible-Test
+              header_value: first
+      register: result
+
+    - name: Assert the rule is created
+      ansible.builtin.assert:
+        that:
+          - result is changed
+          - result.rule.name == rule_name
+          - result.rule.enabled
+          - result.rule.scan_enabled
+          - result.rule.tls_policy == 'Optional'
+          - result.rule.recipients == [recipient_domain]
+          - result.rule.actions[0].add_header_action.header_value == 'first'
+
+    - name: Create the same rule (check mode)
+      community.aws.ses_receipt_rule:
+        rule_set: "{{ rule_set_name }}"
+        name: "{{ rule_name }}"
+        recipients:
+          - "{{ recipient_domain }}"
+        actions:
+          - add_header:
+              header_name: X-Ansible-Test
+              header_value: first
+      register: result
+      check_mode: true
+
+    - name: Assert nothing would change
+      ansible.builtin.assert:
+        that:
+          - result is not changed
+
+    - name: Create the same rule
+      community.aws.ses_receipt_rule:
+        rule_set: "{{ rule_set_name }}"
+        name: "{{ rule_name }}"
+        recipients:
+          - "{{ recipient_domain }}"
+        actions:
+          - add_header:
+              header_name: X-Ansible-Test
+              header_value: first
+      register: result
+
+    - name: Assert nothing changed
+      ansible.builtin.assert:
+        that:
+          - result is not changed
+
+    - name: Update the rule
+      community.aws.ses_receipt_rule:
+        rule_set: "{{ rule_set_name }}"
+        name: "{{ rule_name }}"
+        recipients:
+          - "{{ recipient_domain }}"
+        actions:
+          - add_header:
+              header_name: X-Ansible-Test
+              header_value: second
+        tls_policy: Require
+      register: result
+
+    - name: Assert the rule is updated
+      ansible.builtin.assert:
+        that:
+          - result is changed
+          - result.rule.tls_policy == 'Require'
+          - result.rule.actions[0].add_header_action.header_value == 'second'
+
+    - name: Add a second rule after the first one
+      community.aws.ses_receipt_rule:
+        rule_set: "{{ rule_set_name }}"
+        name: "{{ second_rule_name }}"
+        after: "{{ rule_name }}"
+        enabled: false
+        actions:
+          - stop:
+              scope: RuleSet
+      register: result
+
+    - name: Assert the second rule is created
+      ansible.builtin.assert:
+        that:
+          - result is changed
+          - not result.rule.enabled
+          - result.rule.actions[0].stop_action.scope == 'RuleSet'
+
+    - name: Delete the second rule (check mode)
+      community.aws.ses_receipt_rule:
+        rule_set: "{{ rule_set_name }}"
+        name: "{{ second_rule_name }}"
+        state: absent
+      register: result
+      check_mode: true
+
+    - name: Assert the rule would be deleted
+      ansible.builtin.assert:
+        that:
+          - result is changed
+
+    - name: Delete the second rule
+      community.aws.ses_receipt_rule:
+        rule_set: "{{ rule_set_name }}"
+        name: "{{ second_rule_name }}"
+        state: absent
+      register: result
+
+    - name: Assert the rule is deleted
+      ansible.builtin.assert:
+        that:
+          - result is changed
+
+    - name: Delete the second rule again
+      community.aws.ses_receipt_rule:
+        rule_set: "{{ rule_set_name }}"
+        name: "{{ second_rule_name }}"
+        state: absent
+      register: result
+
+    - name: Assert nothing changed
+      ansible.builtin.assert:
+        that:
+          - result is not changed
+
+  always:
+    - name: Remove the receipt rule set and its rules
+      community.aws.ses_rule_set:
+        name: "{{ rule_set_name }}"
+        state: absent
+        force: true
+      ignore_errors: true

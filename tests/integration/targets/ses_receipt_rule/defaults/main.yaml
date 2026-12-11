@@ -1,0 +1,5 @@
+---
+rule_set_name: "{{ tiny_prefix }}-receipt-rules"
+rule_name: "{{ tiny_prefix }}-tag"
+second_rule_name: "{{ tiny_prefix }}-stop"
+recipient_domain: "{{ tiny_prefix }}.example.com"
