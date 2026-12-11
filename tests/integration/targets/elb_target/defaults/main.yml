@@ -16,6 +16,7 @@ elb_target_group_name: "{{ unique_id }}-elb"
 # Defaults used by the EC2 based test
 tg_name: "{{ unique_id }}-tg"
 tg_used_name: "{{ unique_id }}-tgu"
+tg_ports_name: "{{ unique_id }}-tgp"
 tg_tcpudp_name: "{{ unique_id }}-udp"
 lb_name: "{{ unique_id }}-lb"
 healthy_state:

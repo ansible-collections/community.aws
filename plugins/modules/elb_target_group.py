@@ -756,18 +756,18 @@ def create_or_update_target_group(connection, module):
                     current_instance_ids = []
 
                     for instance in current_targets["TargetHealthDescriptions"]:
-                        current_instance_ids.append(instance["Target"]["Id"])
+                        current_instance_ids.append((instance["Target"]["Id"], instance["Target"]["Port"]))
 
                     new_instance_ids = []
                     for instance in params["Targets"]:
-                        new_instance_ids.append(instance["Id"])
+                        new_instance_ids.append((instance["Id"], instance["Port"]))
 
                     add_instances = set(new_instance_ids) - set(current_instance_ids)
 
                     if add_instances:
                         instances_to_add = []
                         for target in params["Targets"]:
-                            if target["Id"] in add_instances:
+                            if (target["Id"], target["Port"]) in add_instances:
                                 tmp_item = {"Id": target["Id"], "Port": target["Port"]}
                                 if target.get("AvailabilityZone"):
                                     tmp_item["AvailabilityZone"] = target["AvailabilityZone"]
@@ -795,7 +795,7 @@ def create_or_update_target_group(connection, module):
                     if remove_instances:
                         instances_to_remove = []
                         for target in current_targets["TargetHealthDescriptions"]:
-                            if target["Target"]["Id"] in remove_instances:
+                            if (target["Target"]["Id"], target["Target"]["Port"]) in remove_instances:
                                 instances_to_remove.append(
                                     {"Id": target["Target"]["Id"], "Port": target["Target"]["Port"]}
                                 )
