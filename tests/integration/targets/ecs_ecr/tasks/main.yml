@@ -599,14 +599,227 @@
         that:
           - result.repository.encryptionConfiguration.kmsKey == kms_test_key.key_arn
 
+    # ============================================================
+    # Encryption configuration idempotency
+
+    - name: Re-run with the same KMS key ARN
+      ecs_ecr:
+        name: '{{ ecr_name }}'
+        encryption_configuration:
+          encryption_type: KMS
+          kms_key: '{{ kms_test_key.key_arn }}'
+      register: result
+
+    - name: Re-run with the KMS key alias
+      ecs_ecr:
+        name: '{{ ecr_name }}'
+        encryption_configuration:
+          encryption_type: KMS
+          kms_key: 'alias/{{ resource_prefix }}-ecr'
+      register: result_alias
+
+    - name: Re-run with the KMS key ID
+      ecs_ecr:
+        name: '{{ ecr_name }}'
+        encryption_configuration:
+          encryption_type: KMS
+          kms_key: '{{ kms_test_key.key_id }}'
+      register: result_key_id
+
+    - name: Matching KMS configurations are not changes
+      assert:
+        that:
+          - result is not changed
+          - result_alias is not changed
+          - result_key_id is not changed
+          - result.msg == "No changes needed for repository " ~ ecr_name ~ "."
+
+    - name: Delete the KMS encrypted repository
+      ecs_ecr:
+        name: '{{ ecr_name }}'
+        state: absent
+
+    - name: Create a repository with default encryption
+      ecs_ecr:
+        name: '{{ ecr_name }}'
+
+    - name: Re-run with an explicit AES256 encryption configuration
+      ecs_ecr:
+        name: '{{ ecr_name }}'
+        encryption_configuration:
+          encryption_type: AES256
+      register: result
+
+    - name: An explicit AES256 configuration matching the repository is not a change
+      assert:
+        that:
+          - result is not changed
+
+    - name: Delete the AES256 repository
+      ecs_ecr:
+        name: '{{ ecr_name }}'
+        state: absent
+
+    # ============================================================
+    # Create with every option, in the registry of the current account
+
+    - name: Create a repository with every option (check mode)
+      ecs_ecr: &create_all_options
+        name: '{{ ecr_name }}'
+        registry_id: '{{ aws_caller_info.account }}'
+        image_tag_mutability: immutable
+        scan_on_push: true
+        policy: '{{ policy }}'
+        lifecycle_policy: '{{ lifecycle_policy }}'
+      register: result
+      check_mode: true
+
+    - name: It should report the creation without failing
+      assert:
+        that:
+          - result is changed
+          - result is skipped
+          - result.created
+          - 'result.msg == "Check mode: would have created repository " ~ ecr_name ~ ", set the lifecycle policy, set the repository policy."'
+          - result.repository.repositoryName == ecr_name
+          - result.repository.imageTagMutability == "IMMUTABLE"
+
+    - name: Create a repository with every option
+      ecs_ecr: *create_all_options
+      register: result
+
+    - name: It should create the repository and return every documented key
+      assert:
+        that:
+          - result is changed
+          - result is not skipped
+          - result.created
+          - result.state == "present"
+          - result.msg == "Created repository " ~ ecr_name ~ ", set the lifecycle policy, set the repository policy."
+          - result.repository.repositoryName == ecr_name
+          - result.repository.registryId == aws_caller_info.account
+          - result.repository.repositoryArn.endswith(":repository/" ~ ecr_name)
+          - result.repository.repositoryUri.endswith("/" ~ ecr_name)
+          - result.repository.createdAt is defined
+          - result.repository.imageTagMutability == "IMMUTABLE"
+          - result.repository.imageScanningConfiguration.scanOnPush
+          - result.repository.encryptionConfiguration.encryptionType == "AES256"
+          - result.policy.Statement | length == 1
+          - result.lifecycle_policy.rules | length == 1
+
+    - name: Create a repository with every option again (check mode)
+      ecs_ecr: *create_all_options
+      register: result
+      check_mode: true
+
+    - name: Create a repository with every option again
+      ecs_ecr: *create_all_options
+      register: result_real
+
+    - name: Neither re-run should change anything
+      assert:
+        that:
+          - result is not changed
+          - result is not skipped
+          - result_real is not changed
+          - not result_real.created
+          - result_real.msg == "No changes needed for repository " ~ ecr_name ~ "."
+
+    # ============================================================
+    # Modify every option at once
+
+    - name: Modify every option (check mode)
+      ecs_ecr: &modify_all_options
+        name: '{{ ecr_name }}'
+        image_tag_mutability: mutable
+        scan_on_push: false
+        purge_policy: true
+        lifecycle_policy:
+          rules:
+            - rulePriority: 1
+              description: modified policy
+              selection:
+                tagStatus: untagged
+                countType: sinceImagePushed
+                countUnit: days
+                countNumber: 30
+              action:
+                type: expire
+      register: result
+      check_mode: true
+
+    - name: It should report every change
+      assert:
+        that:
+          - result is changed
+          - result is skipped
+          - 'result.msg.startswith("Check mode: would have ")'
+          - '"updated the image tag mutability to MUTABLE" in result.msg'
+          - '"updated scan on push to False" in result.msg'
+          - '"set the lifecycle policy" in result.msg'
+          - '"deleted the repository policy" in result.msg'
+
+    - name: Modify every option
+      ecs_ecr: *modify_all_options
+      register: result
+
+    - name: It should change every option
+      assert:
+        that:
+          - result is changed
+          - result.msg.startswith("Updated the image tag mutability to MUTABLE")
+          - result.repository.imageTagMutability == "MUTABLE"
+          - not result.repository.imageScanningConfiguration.scanOnPush
+          - result.policy is none
+          - result.lifecycle_policy.rules[0].selection.countNumber == 30
+
+    - name: Modify every option again (check mode)
+      ecs_ecr: *modify_all_options
+      register: result
+      check_mode: true
+
+    - name: Modify every option again
+      ecs_ecr: *modify_all_options
+      register: result_real
+
+    - name: Neither re-run should change anything
+      assert:
+        that:
+          - result is not changed
+          - result.msg == "No changes needed for repository " ~ ecr_name ~ "."
+          - result_real is not changed
+
+    # ============================================================
+    # Error paths
+
+    - name: Set an invalid repository policy document
+      ecs_ecr:
+        name: '{{ ecr_name }}'
+        policy:
+          Version: '2012-10-17'
+          Statement:
+            - Effect: Maybe
+              Principal: '*'
+              Action: ecr:BatchGetImage
+      register: result
+      ignore_errors: true
+
+    - name: It should fail with the API error
+      assert:
+        that:
+          - result is failed
+          - result.msg.startswith("Failed to set policy for repository " ~ ecr_name)
+
   always:
 
     - name: Delete lingering ECR repository
       ecs_ecr:
         name: '{{ ecr_name }}'
         state: absent
+      ignore_errors: true
 
     - name: Delete KMS key
       kms_key:
         key_id: '{{ kms_test_key.key_arn }}'
         state: absent
+      ignore_errors: true

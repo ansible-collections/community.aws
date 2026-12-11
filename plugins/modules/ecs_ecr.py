@@ -1,5 +1,4 @@
 #!/usr/bin/python
-# -*- coding: utf-8 -*-
 
 # Copyright: Ansible Project
 # GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
@@ -10,210 +9,340 @@ module: ecs_ecr
 version_added: 1.0.0
 short_description: Manage Elastic Container Registry repositories
 description:
-    - Manage Elastic Container Registry repositories.
+  - Create, update and delete Amazon Elastic Container Registry (ECR) repositories.
+  - Manage the repository policy, lifecycle policy, image tag mutability and image scanning configuration of a repository.
 options:
-    name:
+  name:
+    description:
+      - The name of the repository.
+    required: true
+    type: str
+  registry_id:
+    description:
+      - AWS account ID associated with the registry.
+      - If not specified, the default registry is assumed.
+      - A repository can only be created in the registry of the account used to run the module.
+    required: false
+    type: str
+  policy:
+    description:
+      - The repository policy, as a JSON string or a dictionary.
+      - Mutually exclusive with O(purge_policy).
+    required: false
+    type: json
+  force_absent:
+    description:
+      - If O(force_absent=true), the repository is deleted even if it contains images.
+    required: false
+    default: false
+    type: bool
+    version_added: 4.1.0
+  force_set_policy:
+    description:
+      - If O(force_set_policy=true), the policy is set even if it would prevent you from setting another policy in the future.
+    required: false
+    default: false
+    type: bool
+  purge_policy:
+    description:
+      - If V(true), remove the repository policy.
+      - Mutually exclusive with O(policy).
+      - Defaults to V(false).
+    required: false
+    type: bool
+  image_tag_mutability:
+    description:
+      - Whether an existing image tag can be overwritten (V(mutable)) or not (V(immutable)).
+      - When omitted, the repository is set to V(mutable).
+    required: false
+    choices: [mutable, immutable]
+    default: 'mutable'
+    type: str
+  lifecycle_policy:
+    description:
+      - The lifecycle policy, as a JSON string or a dictionary.
+      - Mutually exclusive with O(purge_lifecycle_policy).
+    required: false
+    type: json
+  purge_lifecycle_policy:
+    description:
+      - If V(true), remove the lifecycle policy.
+      - Mutually exclusive with O(lifecycle_policy).
+      - Defaults to V(false).
+    required: false
+    type: bool
+  state:
+    description:
+      - Create or delete the repository.
+    required: false
+    choices: [present, absent]
+    default: 'present'
+    type: str
+  scan_on_push:
+    description:
+      - If V(true), images are scanned for known vulnerabilities after being pushed to the repository.
+      - When omitted, scanning on push is disabled.
+      - AWS has deprecated repository-level scanning configuration in favour of registry-level scanning configuration.
+    required: false
+    default: false
+    type: bool
+    version_added: 1.3.0
+  encryption_configuration:
+    description:
+      - The encryption configuration for the repository.
+      - The encryption configuration of an existing repository cannot be changed.
+    required: false
+    suboptions:
+      encryption_type:
         description:
-            - The name of the repository.
-        required: true
+          - The encryption type to use.
+        choices: [AES256, KMS]
+        default: 'AES256'
         type: str
-    registry_id:
+      kms_key:
         description:
-            - AWS account id associated with the registry.
-            - If not specified, the default registry is assumed.
-        required: false
+          - The KMS key to use for encryption.
+          - Required when O(encryption_configuration.encryption_type=KMS).
+          - The alias (V(alias/my-key)), key ID, or full ARN of the KMS key can be specified.
         type: str
-    policy:
-        description:
-            - JSON or dict that represents the new policy.
-        required: false
-        type: json
-    force_absent:
-        description:
-            - If I(force_absent=true), the repository will be removed, even if images are present.
-        required: false
-        default: false
-        type: bool
-        version_added: 4.1.0
-    force_set_policy:
-        description:
-            - If I(force_set_policy=false), it prevents setting a policy that would prevent you from
-              setting another policy in the future.
-        required: false
-        default: false
-        type: bool
-    purge_policy:
-        description:
-            - If C(true), remove the policy from the repository.
-            - Defaults to C(false).
-        required: false
-        type: bool
-    image_tag_mutability:
-        description:
-            - Configure whether repository should be mutable (ie. an already existing tag can be overwritten) or not.
-        required: false
-        choices: [mutable, immutable]
-        default: 'mutable'
-        type: str
-    lifecycle_policy:
-        description:
-            - JSON or dict that represents the new lifecycle policy.
-        required: false
-        type: json
-    purge_lifecycle_policy:
-        description:
-            - if C(true), remove the lifecycle policy from the repository.
-            - Defaults to C(false).
-        required: false
-        type: bool
-    state:
-        description:
-            - Create or destroy the repository.
-        required: false
-        choices: [present, absent]
-        default: 'present'
-        type: str
-    scan_on_push:
-        description:
-            - if C(true), images are scanned for known vulnerabilities after being pushed to the repository.
-        required: false
-        default: false
-        type: bool
-        version_added: 1.3.0
-    encryption_configuration:
-        description:
-            - The encryption configuration for the repository.
-        required: false
-        suboptions:
-            encryption_type:
-                description:
-                    - The encryption type to use.
-                choices: [AES256, KMS]
-                default: 'AES256'
-                type: str
-            kms_key:
-                description:
-                    - If I(encryption_type=KMS), specify the KMS key to use for encryption.
-                    - The alias, key ID, or full ARN of the KMS key can be specified.
-                type: str
-        type: dict
-        version_added: 5.2.0
+    type: dict
+    version_added: 5.2.0
+notes:
+  - This module requires the C(ecr:DescribeRepositories), C(ecr:CreateRepository), C(ecr:DeleteRepository),
+    C(ecr:GetRepositoryPolicy), C(ecr:SetRepositoryPolicy), C(ecr:DeleteRepositoryPolicy),
+    C(ecr:GetLifecyclePolicy), C(ecr:PutLifecyclePolicy), C(ecr:DeleteLifecyclePolicy),
+    C(ecr:PutImageTagMutability) and C(ecr:PutImageScanningConfiguration) IAM permissions.
+  - Using O(encryption_configuration.kms_key) also requires C(kms:DescribeKey), C(kms:CreateGrant) and C(kms:RetireGrant).
 author:
-    - David M. Lee (@leedm777)
+  - David M. Lee (@leedm777)
 extends_documentation_fragment:
-    - amazon.aws.common.modules
-    - amazon.aws.region.modules
-    - amazon.aws.boto3
+  - amazon.aws.common.modules
+  - amazon.aws.region.modules
+  - amazon.aws.boto3
 """
 
 EXAMPLES = r"""
 # If the repository does not exist, it is created. If it does exist, would not
 # affect any policies already on it.
-- name: ecr-repo
+- name: Create a repository
   community.aws.ecs_ecr:
-    name: super/cool
+    name: "super/cool"
 
-- name: destroy-ecr-repo
+- name: Delete a repository
   community.aws.ecs_ecr:
-    name: old/busted
+    name: "old/busted"
     state: absent
 
-- name: Cross account ecr-repo
+- name: Manage a repository in another account's registry
   community.aws.ecs_ecr:
-    registry_id: 123456789012
-    name: cross/account
+    registry_id: "123456789012"
+    name: "cross/account"
 
-- name: set-policy as object
+- name: Set the repository policy as a dictionary
   community.aws.ecs_ecr:
-    name: needs-policy-object
+    name: "needs-policy-object"
     policy:
-      Version: '2008-10-17'
+      Version: "2008-10-17"
       Statement:
-        - Sid: read-only
-          Effect: Allow
+        - Sid: "read-only"
+          Effect: "Allow"
           Principal:
-            AWS: '{{ read_only_arn }}'
+            AWS: "{{ read_only_arn }}"
           Action:
-            - ecr:GetDownloadUrlForLayer
-            - ecr:BatchGetImage
-            - ecr:BatchCheckLayerAvailability
+            - "ecr:GetDownloadUrlForLayer"
+            - "ecr:BatchGetImage"
+            - "ecr:BatchCheckLayerAvailability"
 
-- name: set-policy as string
+- name: Set the repository policy as a string
   community.aws.ecs_ecr:
-    name: needs-policy-string
+    name: "needs-policy-string"
     policy: "{{ lookup('template', 'policy.json.j2') }}"
 
-- name: delete-policy
+- name: Delete the repository policy
   community.aws.ecs_ecr:
-    name: needs-no-policy
+    name: "needs-no-policy"
     purge_policy: true
 
-- name: create immutable ecr-repo
+- name: Create an immutable repository
   community.aws.ecs_ecr:
-    name: super/cool
+    name: "super/cool"
     image_tag_mutability: immutable
 
-- name: set-lifecycle-policy
+- name: Set the lifecycle policy and enable scan on push
   community.aws.ecs_ecr:
-    name: needs-lifecycle-policy
+    name: "needs-lifecycle-policy"
     scan_on_push: true
     lifecycle_policy:
       rules:
         - rulePriority: 1
-          description: new policy
+          description: "new policy"
           selection:
-            tagStatus: untagged
-            countType: sinceImagePushed
-            countUnit: days
+            tagStatus: "untagged"
+            countType: "sinceImagePushed"
+            countUnit: "days"
             countNumber: 365
           action:
-            type: expire
+            type: "expire"
 
-- name: purge-lifecycle-policy
+- name: Delete the lifecycle policy
   community.aws.ecs_ecr:
-    name: needs-no-lifecycle-policy
+    name: "needs-no-lifecycle-policy"
     purge_lifecycle_policy: true
 
-- name: set-encryption-configuration
+- name: Create a repository encrypted with a customer managed KMS key
   community.aws.ecs_ecr:
-    name: uses-custom-kms-key
+    name: "uses-custom-kms-key"
     encryption_configuration:
       encryption_type: KMS
-      kms_key: custom-kms-key-alias
+      kms_key: "alias/custom-kms-key"
 """
 
 RETURN = r"""
 state:
-    type: str
-    description: The asserted state of the repository (present, absent)
-    returned: always
+  description: The requested state of the repository, V(present) or V(absent).
+  returned: always
+  type: str
+  sample: "present"
 created:
-    type: bool
-    description: If true, the repository was created
-    returned: always
+  description: Whether the repository was created.
+  returned: always
+  type: bool
+  sample: false
 name:
-    type: str
-    description: The name of the repository
-    returned: I(state=absent)
+  description: The name of the repository.
+  returned: when O(state=absent)
+  type: str
+  sample: "ecr-test-1484664090"
+msg:
+  description: A summary of the changes made, or that would have been made in check mode.
+  returned: always
+  type: str
+  sample: "Created repository ecr-test-1484664090, set the repository policy."
+skipped:
+  description:
+    - Set to V(true) in check mode when changes would have been made.
+    - Kept for backwards compatibility.
+  returned: in check mode, when changes would have been made
+  type: bool
+  sample: true
 policy:
-    type: dict
-    description: The existing, created or updated repository policy.
-    returned: I(state=present)
-    version_added: 4.0.0
+  description:
+    - The repository policy that was set, or the existing policy when O(policy) was not given.
+    - V(null) when O(purge_policy=true).
+  returned: when O(state=present) and the repository has a policy, O(policy) is set, or O(purge_policy=true)
+  type: dict
+  sample:
+    Version: "2008-10-17"
+    Statement:
+      - Sid: "read-only"
+        Effect: "Allow"
+        Principal: "*"
+        Action:
+          - "ecr:BatchGetImage"
+  version_added: 4.0.0
+lifecycle_policy:
+  description:
+    - The lifecycle policy that was set.
+    - V(null) when O(purge_lifecycle_policy=true).
+  returned: when O(state=present) and O(lifecycle_policy) is set or O(purge_lifecycle_policy=true)
+  type: dict
+  sample:
+    rules:
+      - rulePriority: 1
+        description: "new policy"
+        selection:
+          tagStatus: "untagged"
+          countType: "sinceImagePushed"
+          countUnit: "days"
+          countNumber: 365
+        action:
+          type: "expire"
 repository:
-    type: dict
-    description: The created or updated repository
-    returned: I(state=present)
-    sample:
-        createdAt: '2017-01-17T08:41:32-06:00'
-        registryId: '123456789012'
-        repositoryArn: arn:aws:ecr:us-east-1:123456789012:repository/ecr-test-1484664090
-        repositoryName: ecr-test-1484664090
-        repositoryUri: 123456789012.dkr.ecr.us-east-1.amazonaws.com/ecr-test-1484664090
+  description:
+    - The created, updated or existing repository.
+    - In check mode, when the repository would have been created, only the requested settings are returned.
+    - An empty dictionary when O(state=absent).
+  returned: always
+  type: dict
+  contains:
+    createdAt:
+      description: The date and time the repository was created.
+      returned: when the repository exists
+      type: str
+      sample: "2017-01-17T08:41:32-06:00"
+    encryptionConfiguration:
+      description: The encryption configuration of the repository.
+      returned: when O(state=present)
+      type: dict
+      contains:
+        encryptionType:
+          description: The encryption type, V(AES256), V(KMS) or V(KMS_DSSE).
+          returned: always
+          type: str
+          sample: "AES256"
+        kmsKey:
+          description: The ARN of the KMS key used for encryption.
+          returned: when RV(repository.encryptionConfiguration.encryptionType) is V(KMS) or V(KMS_DSSE)
+          type: str
+          sample: "arn:aws:kms:us-east-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
+    imageScanningConfiguration:
+      description: The image scanning configuration of the repository.
+      returned: when O(state=present)
+      type: dict
+      contains:
+        scanOnPush:
+          description: Whether images are scanned after being pushed to the repository.
+          returned: always
+          type: bool
+          sample: false
+    imageTagMutability:
+      description: The tag mutability setting of the repository.
+      returned: when O(state=present)
+      type: str
+      sample: "MUTABLE"
+    imageTagMutabilityExclusionFilters:
+      description: Filters for tags excluded from the image tag mutability setting.
+      returned: when set on the repository
+      type: list
+      elements: dict
+      contains:
+        filter:
+          description: The tag filter pattern.
+          returned: always
+          type: str
+          sample: "latest*"
+        filterType:
+          description: The type of the filter.
+          returned: always
+          type: str
+          sample: "WILDCARD"
+    registryId:
+      description: The AWS account ID of the registry that contains the repository.
+      returned: when the repository exists
+      type: str
+      sample: "123456789012"
+    repositoryArn:
+      description: The ARN of the repository.
+      returned: when the repository exists
+      type: str
+      sample: "arn:aws:ecr:us-east-1:123456789012:repository/ecr-test-1484664090"
+    repositoryName:
+      description: The name of the repository.
+      returned: when O(state=present)
+      type: str
+      sample: "ecr-test-1484664090"
+    repositoryUri:
+      description: The URI of the repository, used for C(docker push) and C(docker pull).
+      returned: when the repository exists
+      type: str
+      sample: "123456789012.dkr.ecr.us-east-1.amazonaws.com/ecr-test-1484664090"
 """
 
 import json
-import traceback
+from typing import Any
+from typing import Dict
+from typing import List
+from typing import Optional
 
 try:
     import botocore
@@ -222,332 +351,237 @@ except ImportError:
 
 from ansible.module_utils.common.dict_transformations import snake_dict_to_camel_dict
 
-from ansible_collections.amazon.aws.plugins.module_utils.botocore import boto_exception
-from ansible_collections.amazon.aws.plugins.module_utils.botocore import is_boto3_error_code
+from ansible_collections.amazon.aws.plugins.module_utils.exceptions import AnsibleAWSError
+from ansible_collections.amazon.aws.plugins.module_utils.iam import get_aws_account_id
 from ansible_collections.amazon.aws.plugins.module_utils.policy import compare_policies
+from ansible_collections.amazon.aws.plugins.module_utils.transformation import scrub_none_parameters
 
+from ansible_collections.community.aws.plugins.module_utils.ecr import create_repository
+from ansible_collections.community.aws.plugins.module_utils.ecr import delete_lifecycle_policy
+from ansible_collections.community.aws.plugins.module_utils.ecr import delete_repository
+from ansible_collections.community.aws.plugins.module_utils.ecr import delete_repository_policy
+from ansible_collections.community.aws.plugins.module_utils.ecr import get_kms_key_arn
+from ansible_collections.community.aws.plugins.module_utils.ecr import get_lifecycle_policy
+from ansible_collections.community.aws.plugins.module_utils.ecr import get_repository
+from ansible_collections.community.aws.plugins.module_utils.ecr import get_repository_policy
+from ansible_collections.community.aws.plugins.module_utils.ecr import update_image_scanning_configuration
+from ansible_collections.community.aws.plugins.module_utils.ecr import update_image_tag_mutability
+from ansible_collections.community.aws.plugins.module_utils.ecr import update_lifecycle_policy
+from ansible_collections.community.aws.plugins.module_utils.ecr import update_repository_policy
 from ansible_collections.community.aws.plugins.module_utils.modules import AnsibleCommunityAWSModule as AnsibleAWSModule
 
 
-def build_kwargs(registry_id):
-    """
-    Builds a kwargs dict which may contain the optional registryId.
-
-    :param registry_id: Optional string containing the registryId.
-    :return: kwargs dict with registryId, if given
-    """
-    if not registry_id:
-        return dict()
-    else:
-        return dict(registryId=registry_id)
+def _parse_json_option(module, option: str) -> Optional[Any]:
+    text = module.params.get(option)
+    if text is None:
+        return None
+    try:
+        return json.loads(text)
+    except ValueError:
+        module.fail_json(msg=f"Could not parse {option}", changed=False, repository={}, **{option: text})
 
 
-class EcsEcr:
-    def __init__(self, module):
-        self.ecr = module.client("ecr")
-        self.sts = module.client("sts")
-        self.check_mode = module.check_mode
-        self.changed = False
-        self.skipped = False
-
-    def get_repository(self, registry_id, name):
-        try:
-            res = self.ecr.describe_repositories(repositoryNames=[name], **build_kwargs(registry_id))
-            repos = res.get("repositories")
-            return repos and repos[0]
-        except is_boto3_error_code("RepositoryNotFoundException"):
-            return None
-
-    def get_repository_policy(self, registry_id, name):
-        try:
-            res = self.ecr.get_repository_policy(repositoryName=name, **build_kwargs(registry_id))
-            text = res.get("policyText")
-            return text and json.loads(text)
-        except is_boto3_error_code(["RepositoryNotFoundException", "RepositoryPolicyNotFoundException"]):
-            return None
-
-    def create_repository(self, registry_id, name, image_tag_mutability, encryption_configuration):
-        if registry_id:
-            default_registry_id = self.sts.get_caller_identity().get("Account")
-            if registry_id != default_registry_id:
-                raise Exception(
-                    f"Cannot create repository in registry {registry_id}.  Would be created in {default_registry_id} instead."
-                )
-
-        if encryption_configuration is None:
-            encryption_configuration = dict(encryptionType="AES256")
-
-        if not self.check_mode:
-            repo = self.ecr.create_repository(
-                repositoryName=name,
-                imageTagMutability=image_tag_mutability,
-                encryptionConfiguration=encryption_configuration,
-            ).get("repository")
-            self.changed = True
-            return repo
-        else:
-            self.skipped = True
-            return dict(repositoryName=name)
-
-    def set_repository_policy(self, registry_id, name, policy_text, force):
-        if not self.check_mode:
-            policy = self.ecr.set_repository_policy(
-                repositoryName=name, policyText=policy_text, force=force, **build_kwargs(registry_id)
-            )
-            self.changed = True
-            return policy
-        else:
-            self.skipped = True
-            if self.get_repository(registry_id, name) is None:
-                printable = name
-                if registry_id:
-                    printable = f"{registry_id}:{name}"
-                raise Exception(f"could not find repository {printable}")
-            return
-
-    def delete_repository(self, registry_id, name, force):
-        if not self.check_mode:
-            repo = self.ecr.delete_repository(repositoryName=name, force=force, **build_kwargs(registry_id))
-            self.changed = True
-            return repo
-        else:
-            repo = self.get_repository(registry_id, name)
-            if repo:
-                self.skipped = True
-                return repo
-            return None
-
-    def delete_repository_policy(self, registry_id, name):
-        if not self.check_mode:
-            policy = self.ecr.delete_repository_policy(repositoryName=name, **build_kwargs(registry_id))
-            self.changed = True
-            return policy
-        else:
-            policy = self.get_repository_policy(registry_id, name)
-            if policy:
-                self.skipped = True
-                return policy
-            return None
-
-    def put_image_tag_mutability(self, registry_id, name, new_mutability_configuration):
-        repo = self.get_repository(registry_id, name)
-        current_mutability_configuration = repo.get("imageTagMutability")
-
-        if current_mutability_configuration != new_mutability_configuration:
-            if not self.check_mode:
-                self.ecr.put_image_tag_mutability(
-                    repositoryName=name, imageTagMutability=new_mutability_configuration, **build_kwargs(registry_id)
-                )
-            else:
-                self.skipped = True
-            self.changed = True
-
-        repo["imageTagMutability"] = new_mutability_configuration
-        return repo
-
-    def get_lifecycle_policy(self, registry_id, name):
-        try:
-            res = self.ecr.get_lifecycle_policy(repositoryName=name, **build_kwargs(registry_id))
-            text = res.get("lifecyclePolicyText")
-            return text and json.loads(text)
-        except is_boto3_error_code(["LifecyclePolicyNotFoundException", "RepositoryNotFoundException"]):
-            return None
-
-    def put_lifecycle_policy(self, registry_id, name, policy_text):
-        if not self.check_mode:
-            policy = self.ecr.put_lifecycle_policy(
-                repositoryName=name, lifecyclePolicyText=policy_text, **build_kwargs(registry_id)
-            )
-            self.changed = True
-            return policy
-        else:
-            self.skipped = True
-            if self.get_repository(registry_id, name) is None:
-                printable = name
-                if registry_id:
-                    printable = f"{registry_id}:{name}"
-                raise Exception(f"could not find repository {printable}")
-            return
-
-    def purge_lifecycle_policy(self, registry_id, name):
-        if not self.check_mode:
-            policy = self.ecr.delete_lifecycle_policy(repositoryName=name, **build_kwargs(registry_id))
-            self.changed = True
-            return policy
-        else:
-            policy = self.get_lifecycle_policy(registry_id, name)
-            if policy:
-                self.skipped = True
-                return policy
-            return None
-
-    def put_image_scanning_configuration(self, registry_id, name, scan_on_push):
-        if not self.check_mode:
-            if registry_id:
-                scan = self.ecr.put_image_scanning_configuration(
-                    registryId=registry_id, repositoryName=name, imageScanningConfiguration={"scanOnPush": scan_on_push}
-                )
-            else:
-                scan = self.ecr.put_image_scanning_configuration(
-                    repositoryName=name, imageScanningConfiguration={"scanOnPush": scan_on_push}
-                )
-            self.changed = True
-            return scan
-        else:
-            self.skipped = True
-            return None
-
-
-def sort_lists_of_strings(policy):
-    for statement_index in range(0, len(policy.get("Statement", []))):
-        for key in policy["Statement"][statement_index]:
-            value = policy["Statement"][statement_index][key]
+def _sort_lists_of_strings(policy: Dict[str, Any]) -> Dict[str, Any]:
+    for statement in policy.get("Statement", []):
+        for key, value in statement.items():
             if isinstance(value, list) and all(isinstance(item, str) for item in value):
-                policy["Statement"][statement_index][key] = sorted(value)
+                statement[key] = sorted(value)
     return policy
 
 
-def run(ecr, params):
-    # type: (EcsEcr, dict, int) -> Tuple[bool, dict]
-    result = {}
-    try:
-        name = params["name"]
-        state = params["state"]
-        policy_text = params["policy"]
-        purge_policy = params["purge_policy"]
-        force_absent = params["force_absent"]
-        registry_id = params["registry_id"]
-        force_set_policy = params["force_set_policy"]
-        image_tag_mutability = params["image_tag_mutability"].upper()
-        lifecycle_policy_text = params["lifecycle_policy"]
-        purge_lifecycle_policy = params["purge_lifecycle_policy"]
-        scan_on_push = params["scan_on_push"]
-        encryption_configuration = snake_dict_to_camel_dict(params["encryption_configuration"])
+def _summarise(module, changes: List[str]) -> str:
+    name = module.params["name"]
+    if not changes:
+        return f"No changes needed for repository {name}."
+    text = ", ".join(changes)
+    if module.check_mode:
+        return f"Check mode: would have {text}."
+    return f"{text[0].upper()}{text[1:]}."
 
-        # Parse policies, if they are given
-        try:
-            policy = policy_text and json.loads(policy_text)
-        except ValueError:
-            result["policy"] = policy_text
-            result["msg"] = "Could not parse policy"
-            return False, result
 
-        try:
-            lifecycle_policy = lifecycle_policy_text and json.loads(lifecycle_policy_text)
-        except ValueError:
-            result["lifecycle_policy"] = lifecycle_policy_text
-            result["msg"] = "Could not parse lifecycle_policy"
-            return False, result
+def _desired_encryption(module) -> Optional[Dict[str, str]]:
+    config = module.params.get("encryption_configuration")
+    if config is None:
+        return None
+    return snake_dict_to_camel_dict(scrub_none_parameters(config))
 
-        result["state"] = state
-        result["created"] = False
 
-        repo = ecr.get_repository(registry_id, name)
+def _kms_key_matches(module, current_key: Optional[str], desired_key: str) -> bool:
+    if current_key == desired_key:
+        return True
+    if not current_key:
+        return False
+    is_alias = desired_key.startswith("alias/") or ":alias/" in desired_key
+    if not is_alias:
+        # A key ID matches the end of the key ARN; a different key ARN never matches.
+        return not desired_key.startswith("arn:") and current_key.endswith(f":key/{desired_key}")
+    return get_kms_key_arn(module.client("kms"), desired_key) == current_key
 
-        if state == "present":
-            result["created"] = False
 
-            if not repo:
-                repo = ecr.create_repository(registry_id, name, image_tag_mutability, encryption_configuration)
-                result["changed"] = True
-                result["created"] = True
-            else:
-                if encryption_configuration is not None:
-                    if repo.get("encryptionConfiguration") != encryption_configuration:
-                        result["msg"] = "Cannot modify repository encryption type"
-                        return False, result
+def _encryption_differs(module, current: Optional[Dict[str, str]], desired: Dict[str, str]) -> bool:
+    current = current or {}
+    if current.get("encryptionType") != desired["encryptionType"]:
+        return True
+    desired_key = desired.get("kmsKey")
+    if desired_key is None:
+        return False
+    return not _kms_key_matches(module, current.get("kmsKey"), desired_key)
 
-                repo = ecr.put_image_tag_mutability(registry_id, name, image_tag_mutability)
-            result["repository"] = repo
 
-            if purge_lifecycle_policy:
-                original_lifecycle_policy = ecr.get_lifecycle_policy(registry_id, name)
+def _create_repository(client, module, encryption: Optional[Dict[str, str]]) -> Dict[str, Any]:
+    name = module.params["name"]
+    registry_id = module.params["registry_id"]
+    if registry_id:
+        account_id = get_aws_account_id(module)
+        if registry_id != account_id:
+            module.fail_json(
+                msg=f"Cannot create repository in registry {registry_id}. Would be created in {account_id} instead.",
+                changed=False,
+                state="present",
+                created=False,
+                repository={},
+            )
 
-                result["lifecycle_policy"] = None
+    params = dict(
+        repositoryName=name,
+        imageTagMutability=module.params["image_tag_mutability"].upper(),
+        imageScanningConfiguration={"scanOnPush": module.params["scan_on_push"]},
+        encryptionConfiguration=encryption or {"encryptionType": "AES256"},
+    )
+    if module.check_mode:
+        return params
+    if registry_id:
+        params["registryId"] = registry_id
+    return create_repository(client, **params)
 
-                if original_lifecycle_policy:
-                    ecr.purge_lifecycle_policy(registry_id, name)
-                    result["changed"] = True
 
-            elif lifecycle_policy_text is not None:
-                try:
-                    result["lifecycle_policy"] = lifecycle_policy
-                    original_lifecycle_policy = ecr.get_lifecycle_policy(registry_id, name)
+def _ensure_image_tag_mutability(client, module, repo: Dict[str, Any]) -> Optional[str]:
+    desired = module.params["image_tag_mutability"].upper()
+    if repo.get("imageTagMutability") == desired:
+        return None
+    if not module.check_mode:
+        update_image_tag_mutability(client, module.params["name"], desired, module.params["registry_id"])
+    repo["imageTagMutability"] = desired
+    return f"updated the image tag mutability to {desired}"
 
-                    if compare_policies(original_lifecycle_policy, lifecycle_policy):
-                        ecr.put_lifecycle_policy(registry_id, name, lifecycle_policy_text)
-                        result["changed"] = True
-                except Exception:
-                    # Some failure w/ the policy. It's helpful to know what the
-                    # policy is.
-                    result["lifecycle_policy"] = lifecycle_policy_text
-                    raise
 
-            if purge_policy:
-                original_policy = ecr.get_repository_policy(registry_id, name)
+def _ensure_image_scanning(client, module, repo: Dict[str, Any]) -> Optional[str]:
+    desired = module.params["scan_on_push"]
+    if repo.get("imageScanningConfiguration", {}).get("scanOnPush") == desired:
+        return None
+    if not module.check_mode:
+        update_image_scanning_configuration(client, module.params["name"], desired, module.params["registry_id"])
+    repo["imageScanningConfiguration"] = {"scanOnPush": desired}
+    return f"updated scan on push to {desired}"
 
-                result["policy"] = None
 
-                if original_policy:
-                    ecr.delete_repository_policy(registry_id, name)
-                    result["changed"] = True
+def _ensure_lifecycle_policy(
+    client, module, result: Dict[str, Any], desired: Optional[Dict[str, Any]], created: bool
+) -> Optional[str]:
+    name = module.params["name"]
+    registry_id = module.params["registry_id"]
 
-            elif policy_text is not None:
-                try:
-                    # Sort any lists containing only string types
-                    policy = sort_lists_of_strings(policy)
+    if module.params["purge_lifecycle_policy"]:
+        result["lifecycle_policy"] = None
+        if created or get_lifecycle_policy(client, name, registry_id) is None:
+            return None
+        if not module.check_mode:
+            delete_lifecycle_policy(client, name, registry_id)
+        return "deleted the lifecycle policy"
 
-                    result["policy"] = policy
+    if desired is None:
+        return None
+    result["lifecycle_policy"] = desired
+    current_text = None if created else get_lifecycle_policy(client, name, registry_id)
+    current = json.loads(current_text) if current_text else None
+    if not compare_policies(current, desired):
+        return None
+    if not module.check_mode:
+        update_lifecycle_policy(client, name, module.params["lifecycle_policy"], registry_id)
+    return "set the lifecycle policy"
 
-                    original_policy = ecr.get_repository_policy(registry_id, name)
-                    if original_policy:
-                        original_policy = sort_lists_of_strings(original_policy)
 
-                    if compare_policies(original_policy, policy):
-                        ecr.set_repository_policy(registry_id, name, policy_text, force_set_policy)
-                        result["changed"] = True
-                except Exception:
-                    # Some failure w/ the policy. It's helpful to know what the
-                    # policy is.
-                    result["policy"] = policy_text
-                    raise
+def _ensure_repository_policy(
+    client, module, result: Dict[str, Any], desired: Optional[Dict[str, Any]], created: bool
+) -> Optional[str]:
+    name = module.params["name"]
+    registry_id = module.params["registry_id"]
 
-            else:
-                original_policy = ecr.get_repository_policy(registry_id, name)
-                if original_policy:
-                    result["policy"] = original_policy
+    if module.params["purge_policy"]:
+        result["policy"] = None
+        if created or get_repository_policy(client, name, registry_id) is None:
+            return None
+        if not module.check_mode:
+            delete_repository_policy(client, name, registry_id)
+        return "deleted the repository policy"
 
-            original_scan_on_push = ecr.get_repository(registry_id, name)
-            if original_scan_on_push is not None:
-                if scan_on_push != original_scan_on_push["imageScanningConfiguration"]["scanOnPush"]:
-                    result["changed"] = True
-                    result["repository"]["imageScanningConfiguration"]["scanOnPush"] = scan_on_push
-                    ecr.put_image_scanning_configuration(registry_id, name, scan_on_push)
+    current_text = None if created else get_repository_policy(client, name, registry_id)
+    current = json.loads(current_text) if current_text else None
 
-        elif state == "absent":
-            result["name"] = name
-            if repo:
-                ecr.delete_repository(registry_id, name, force_absent)
-                result["changed"] = True
+    if desired is None:
+        if current:
+            result["policy"] = current
+        return None
 
-    except Exception as err:
-        msg = str(err)
-        if isinstance(err, botocore.exceptions.ClientError):
-            msg = boto_exception(err)
-        result["msg"] = msg
-        result["exception"] = traceback.format_exc()
-        return False, result
+    desired = _sort_lists_of_strings(desired)
+    result["policy"] = desired
+    if current:
+        current = _sort_lists_of_strings(current)
+    if not compare_policies(current, desired):
+        return None
+    if not module.check_mode:
+        update_repository_policy(client, name, module.params["policy"], module.params["force_set_policy"], registry_id)
+    return "set the repository policy"
 
-    if ecr.skipped:
+
+def ensure_present(
+    client,
+    module,
+    repo: Optional[Dict[str, Any]],
+    policy: Optional[Dict[str, Any]],
+    lifecycle_policy: Optional[Dict[str, Any]],
+) -> None:
+    name = module.params["name"]
+    encryption = _desired_encryption(module)
+    result = dict(state="present", created=False)
+    changes = []
+
+    if repo is None:
+        repo = _create_repository(client, module, encryption)
+        result["created"] = True
+        changes.append(f"created repository {name}")
+    else:
+        if encryption is not None and _encryption_differs(module, repo.get("encryptionConfiguration"), encryption):
+            module.fail_json(msg="Cannot modify repository encryption type", changed=False, repository=repo, **result)
+        changes.append(_ensure_image_tag_mutability(client, module, repo))
+        changes.append(_ensure_image_scanning(client, module, repo))
+
+    changes.append(_ensure_lifecycle_policy(client, module, result, lifecycle_policy, result["created"]))
+    changes.append(_ensure_repository_policy(client, module, result, policy, result["created"]))
+    changes = [change for change in changes if change]
+
+    if changes and not module.check_mode:
+        repo = get_repository(client, name, module.params["registry_id"]) or repo
+    if changes and module.check_mode:
         result["skipped"] = True
 
-    if ecr.changed:
-        result["changed"] = True
-
-    return True, result
+    module.exit_json(changed=bool(changes), msg=_summarise(module, changes), repository=repo, **result)
 
 
-def main():
+def ensure_absent(client, module, repo: Optional[Dict[str, Any]]) -> None:
+    name = module.params["name"]
+    result = dict(state="absent", created=False, name=name, repository={})
+
+    if repo is None:
+        module.exit_json(changed=False, msg=f"Repository {name} does not exist.", **result)
+    if module.check_mode:
+        module.exit_json(changed=True, skipped=True, msg=f"Check mode: would have deleted repository {name}.", **result)
+
+    delete_repository(client, name, module.params["force_absent"], module.params["registry_id"])
+    module.exit_json(changed=True, msg=f"Deleted repository {name}.", **result)
+
+
+def main() -> None:
     argument_spec = dict(
         name=dict(required=True),
         registry_id=dict(required=False),
@@ -559,7 +593,7 @@ def main():
         purge_policy=dict(required=False, type="bool"),
         lifecycle_policy=dict(required=False, type="json"),
         purge_lifecycle_policy=dict(required=False, type="bool"),
-        scan_on_push=(dict(required=False, type="bool", default=False)),
+        scan_on_push=dict(required=False, type="bool", default=False),
         encryption_configuration=dict(
             required=False,
             type="dict",
@@ -583,13 +617,20 @@ def main():
         mutually_exclusive=mutually_exclusive,
     )
 
-    ecr = EcsEcr(module)
-    passed, result = run(ecr, module.params)
+    policy = _parse_json_option(module, "policy")
+    lifecycle_policy = _parse_json_option(module, "lifecycle_policy")
 
-    if passed:
-        module.exit_json(**result)
-    else:
-        module.fail_json(**result)
+    try:
+        client = module.client("ecr")
+        repo = get_repository(client, module.params["name"], module.params["registry_id"])
+        if module.params["state"] == "present":
+            ensure_present(client, module, repo, policy, lifecycle_policy)
+        else:
+            ensure_absent(client, module, repo)
+    except (botocore.exceptions.ClientError, botocore.exceptions.BotoCoreError) as e:
+        module.fail_json_aws(e, msg="Failed to connect to AWS.")
+    except AnsibleAWSError as e:
+        module.fail_json_aws_error(e)
 
 
 if __name__ == "__main__":

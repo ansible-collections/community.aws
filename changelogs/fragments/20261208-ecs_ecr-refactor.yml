@@ -1,0 +1,8 @@
+minor_changes:
+  - ecs_ecr - Move the ECR API calls into a new ``module_utils/ecr.py`` and use the ``AWSErrorHandler`` error handling pattern.
+  - ecs_ecr - Add type hints, semantic markup and a complete ``RETURN`` block.
+  - ecs_ecr - Return a ``msg`` describing the changes made, or the changes that would have been made in check mode.
+  - ecs_ecr - Pass ``scan_on_push`` to ``CreateRepository`` instead of making a second API call after creating a repository.
+bugfixes:
+  - ecs_ecr - Fix a failure when re-running a task with an ``encryption_configuration`` that matches the existing repository, either ``encryption_type=AES256`` or a KMS key given as an alias or key ID.
+  - ecs_ecr - Fix a failure in check mode when creating a repository together with a ``policy`` or a ``lifecycle_policy``.
