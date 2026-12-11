@@ -159,6 +159,9 @@ def test_update_wrappers(func, args, method, expected_kwargs):
         (ecr.update_lifecycle_policy, (NAME, "{}"), "put_lifecycle_policy"),
         (ecr.update_image_tag_mutability, (NAME, "MUTABLE"), "put_image_tag_mutability"),
         (ecr.update_image_scanning_configuration, (NAME, False), "put_image_scanning_configuration"),
+        (ecr.list_repository_tags, ("arn",), "list_tags_for_resource"),
+        (ecr.tag_repository, ("arn", {"k": "v"}), "tag_resource"),
+        (ecr.untag_repository, ("arn", ["k"]), "untag_resource"),
     ],
 )
 def test_wrappers_raise_ansible_ecr_error(func, args, method):
@@ -167,3 +170,28 @@ def test_wrappers_raise_ansible_ecr_error(func, args, method):
 
     with pytest.raises(ecr.AnsibleEcrError):
         func(client, *args)
+
+
+def test_list_repository_tags():
+    client = MagicMock()
+    client.list_tags_for_resource.return_value = {"tags": [{"Key": "Env", "Value": "prod"}]}
+
+    assert ecr.list_repository_tags(client, "arn") == {"Env": "prod"}
+    client.list_tags_for_resource.assert_called_once_with(resourceArn="arn")
+
+
+def test_list_repository_tags_missing_returns_none():
+    client = MagicMock()
+    client.list_tags_for_resource.side_effect = _client_error("RepositoryNotFoundException")
+
+    assert ecr.list_repository_tags(client, "arn") is None
+
+
+def test_tag_and_untag_repository():
+    client = MagicMock()
+
+    ecr.tag_repository(client, "arn", {"Env": "prod"})
+    ecr.untag_repository(client, "arn", ["Old"])
+
+    client.tag_resource.assert_called_once_with(resourceArn="arn", tags=[{"Key": "Env", "Value": "prod"}])
+    client.untag_resource.assert_called_once_with(resourceArn="arn", tagKeys=["Old"])

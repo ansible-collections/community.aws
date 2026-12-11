@@ -113,11 +113,16 @@ notes:
     C(ecr:GetLifecyclePolicy), C(ecr:PutLifecyclePolicy), C(ecr:DeleteLifecyclePolicy),
     C(ecr:PutImageTagMutability) and C(ecr:PutImageScanningConfiguration) IAM permissions.
   - Using O(encryption_configuration.kms_key) also requires C(kms:DescribeKey), C(kms:CreateGrant) and C(kms:RetireGrant).
+  - Using O(tags) also requires C(ecr:ListTagsForResource), C(ecr:TagResource) and C(ecr:UntagResource).
+    C(ecr:TagResource) is needed as well when creating a repository with O(tags).
+  - A repository can have at most 50 tags. Tag keys are 1 to 128 characters and values 0 to 256 characters.
+  - Support for O(tags) and O(purge_tags) was added in release 12.1.0.
 author:
   - David M. Lee (@leedm777)
 extends_documentation_fragment:
   - amazon.aws.common.modules
   - amazon.aws.region.modules
+  - amazon.aws.tags
   - amazon.aws.boto3
 """
 
@@ -195,6 +200,20 @@ EXAMPLES = r"""
     encryption_configuration:
       encryption_type: KMS
       kms_key: "alias/custom-kms-key"
+
+- name: Create a tagged repository
+  community.aws.ecs_ecr:
+    name: "tagged-repo"
+    tags:
+      Environment: "production"
+      Team: "platform"
+
+- name: Add a tag without removing the existing ones
+  community.aws.ecs_ecr:
+    name: "tagged-repo"
+    tags:
+      CostCenter: "1234"
+    purge_tags: false
 """
 
 RETURN = r"""
@@ -336,6 +355,16 @@ repository:
       returned: when the repository exists
       type: str
       sample: "123456789012.dkr.ecr.us-east-1.amazonaws.com/ecr-test-1484664090"
+    tags:
+      description:
+        - The tags of the repository.
+        - In check mode, the tags the repository would have.
+      returned: when O(state=present) and O(tags) is specified
+      type: dict
+      sample:
+        Environment: "production"
+        Team: "platform"
+      version_added: 12.1.0
 """
 
 import json
@@ -343,6 +372,7 @@ from typing import Any
 from typing import Dict
 from typing import List
 from typing import Optional
+from typing import Tuple
 
 try:
     import botocore
@@ -354,6 +384,8 @@ from ansible.module_utils.common.dict_transformations import snake_dict_to_camel
 from ansible_collections.amazon.aws.plugins.module_utils.exceptions import AnsibleAWSError
 from ansible_collections.amazon.aws.plugins.module_utils.iam import get_aws_account_id
 from ansible_collections.amazon.aws.plugins.module_utils.policy import compare_policies
+from ansible_collections.amazon.aws.plugins.module_utils.tagging import ansible_dict_to_boto3_tag_list
+from ansible_collections.amazon.aws.plugins.module_utils.tagging import compare_aws_tags
 from ansible_collections.amazon.aws.plugins.module_utils.transformation import scrub_none_parameters
 
 from ansible_collections.community.aws.plugins.module_utils.ecr import create_repository
@@ -364,6 +396,9 @@ from ansible_collections.community.aws.plugins.module_utils.ecr import get_kms_k
 from ansible_collections.community.aws.plugins.module_utils.ecr import get_lifecycle_policy
 from ansible_collections.community.aws.plugins.module_utils.ecr import get_repository
 from ansible_collections.community.aws.plugins.module_utils.ecr import get_repository_policy
+from ansible_collections.community.aws.plugins.module_utils.ecr import list_repository_tags
+from ansible_collections.community.aws.plugins.module_utils.ecr import tag_repository
+from ansible_collections.community.aws.plugins.module_utils.ecr import untag_repository
 from ansible_collections.community.aws.plugins.module_utils.ecr import update_image_scanning_configuration
 from ansible_collections.community.aws.plugins.module_utils.ecr import update_image_tag_mutability
 from ansible_collections.community.aws.plugins.module_utils.ecr import update_lifecycle_policy
@@ -448,6 +483,8 @@ def _create_repository(client, module, encryption: Optional[Dict[str, str]]) -> 
         imageScanningConfiguration={"scanOnPush": module.params["scan_on_push"]},
         encryptionConfiguration=encryption or {"encryptionType": "AES256"},
     )
+    if module.params["tags"]:
+        params["tags"] = ansible_dict_to_boto3_tag_list(module.params["tags"])
     if module.check_mode:
         return params
     if registry_id:
@@ -473,6 +510,28 @@ def _ensure_image_scanning(client, module, repo: Dict[str, Any]) -> Optional[str
         update_image_scanning_configuration(client, module.params["name"], desired, module.params["registry_id"])
     repo["imageScanningConfiguration"] = {"scanOnPush": desired}
     return f"updated scan on push to {desired}"
+
+
+def _ensure_tags(client, module, repo: Dict[str, Any], created: bool) -> Tuple[Optional[str], Optional[Dict[str, str]]]:
+    """Returns the change description and the resulting tags; tags are None when O(tags) is unset."""
+    desired = module.params["tags"]
+    if desired is None:
+        return None, None
+    if created:
+        return None, desired
+
+    current = list_repository_tags(client, repo["repositoryArn"]) or {}
+    tags_to_add, tags_to_remove = compare_aws_tags(current, desired, module.params["purge_tags"])
+    if not tags_to_add and not tags_to_remove:
+        return None, current
+    if not module.check_mode:
+        if tags_to_remove:
+            untag_repository(client, repo["repositoryArn"], tags_to_remove)
+        if tags_to_add:
+            tag_repository(client, repo["repositoryArn"], tags_to_add)
+    tags = {key: value for key, value in current.items() if key not in tags_to_remove}
+    tags.update(tags_to_add)
+    return "updated the tags", tags
 
 
 def _ensure_lifecycle_policy(
@@ -556,6 +615,8 @@ def ensure_present(
         changes.append(_ensure_image_tag_mutability(client, module, repo))
         changes.append(_ensure_image_scanning(client, module, repo))
 
+    tags_change, tags = _ensure_tags(client, module, repo, result["created"])
+    changes.append(tags_change)
     changes.append(_ensure_lifecycle_policy(client, module, result, lifecycle_policy, result["created"]))
     changes.append(_ensure_repository_policy(client, module, result, policy, result["created"]))
     changes = [change for change in changes if change]
@@ -564,6 +625,8 @@ def ensure_present(
         repo = get_repository(client, name, module.params["registry_id"]) or repo
     if changes and module.check_mode:
         result["skipped"] = True
+    if tags is not None:
+        repo["tags"] = tags
 
     module.exit_json(changed=bool(changes), msg=_summarise(module, changes), repository=repo, **result)
 
@@ -605,6 +668,8 @@ def main() -> None:
                 ["encryption_type", "KMS", ["kms_key"]],
             ],
         ),
+        tags=dict(required=False, type="dict", aliases=["resource_tags"]),
+        purge_tags=dict(required=False, type="bool", default=True),
     )
     mutually_exclusive = [
         ["policy", "purge_policy"],

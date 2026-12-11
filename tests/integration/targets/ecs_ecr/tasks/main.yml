@@ -810,6 +810,200 @@
           - result is failed
           - result.msg.startswith("Failed to set policy for repository " ~ ecr_name)
 
+
+    # ============================================================
+    # Tags
+
+    - name: Delete the repository before the tag scenarios
+      ecs_ecr:
+        name: '{{ ecr_name }}'
+        state: absent
+
+    - name: Create a tagged repository (check mode)
+      ecs_ecr: &create_tagged
+        name: '{{ ecr_name }}'
+        tags:
+          Environment: production
+          CamelCase Key: Some Value
+      register: result
+      check_mode: true
+
+    - name: It should report the tagged creation
+      assert:
+        that:
+          - result is changed
+          - result.created
+          - 'result.msg == "Check mode: would have created repository " ~ ecr_name ~ "."'
+          - 'result.repository.tags == {"Environment": "production", "CamelCase Key": "Some Value"}'
+
+    - name: Create a tagged repository
+      ecs_ecr: *create_tagged
+      register: result
+
+    - name: It should create the repository with tags
+      assert:
+        that:
+          - result is changed
+          - result.created
+          - result.msg == "Created repository " ~ ecr_name ~ "."
+          - result.repository.repositoryArn is defined
+          - 'result.repository.tags == {"Environment": "production", "CamelCase Key": "Some Value"}'
+
+    - name: Create a tagged repository again (check mode)
+      ecs_ecr: *create_tagged
+      register: result_check
+      check_mode: true
+
+    - name: Create a tagged repository again
+      ecs_ecr: *create_tagged
+      register: result_real
+
+    - name: It should not change, and read the tags back from AWS
+      assert:
+        that:
+          - result_check is not changed
+          - result_real is not changed
+          - result_real.msg == "No changes needed for repository " ~ ecr_name ~ "."
+          - 'result_check.repository.tags == {"Environment": "production", "CamelCase Key": "Some Value"}'
+          - 'result_real.repository.tags == {"Environment": "production", "CamelCase Key": "Some Value"}'
+
+    - name: Run without tags
+      ecs_ecr:
+        name: '{{ ecr_name }}'
+      register: result
+
+    - name: It should leave the tags alone and not return them
+      assert:
+        that:
+          - result is not changed
+          - result.repository.tags is not defined
+
+    - name: Add a tag without purging (check mode)
+      ecs_ecr: &add_tag
+        name: '{{ ecr_name }}'
+        tags:
+          Team: platform
+        purge_tags: false
+      register: result
+      check_mode: true
+
+    - name: It should report the tag addition
+      assert:
+        that:
+          - result is changed
+          - 'result.msg == "Check mode: would have updated the tags."'
+          - 'result.repository.tags == {"Environment": "production", "CamelCase Key": "Some Value", "Team": "platform"}'
+
+    - name: Add a tag without purging
+      ecs_ecr: *add_tag
+      register: result
+
+    - name: It should add the tag and keep the others
+      assert:
+        that:
+          - result is changed
+          - result.msg == "Updated the tags."
+          - 'result.repository.tags == {"Environment": "production", "CamelCase Key": "Some Value", "Team": "platform"}'
+
+    - name: Add a tag without purging again (check mode)
+      ecs_ecr: *add_tag
+      register: result_check
+      check_mode: true
+
+    - name: Add a tag without purging again
+      ecs_ecr: *add_tag
+      register: result_real
+
+    - name: It should not change
+      assert:
+        that:
+          - result_check is not changed
+          - result_real is not changed
+          - 'result_real.repository.tags == {"Environment": "production", "CamelCase Key": "Some Value", "Team": "platform"}'
+
+    - name: Replace the tags (check mode)
+      ecs_ecr: &replace_tags
+        name: '{{ ecr_name }}'
+        tags:
+          Environment: development
+      register: result
+      check_mode: true
+
+    - name: It should report the tag replacement
+      assert:
+        that:
+          - result is changed
+          - 'result.msg == "Check mode: would have updated the tags."'
+          - 'result.repository.tags == {"Environment": "development"}'
+
+    - name: Replace the tags
+      ecs_ecr: *replace_tags
+      register: result
+
+    - name: It should purge the other tags
+      assert:
+        that:
+          - result is changed
+          - result.msg == "Updated the tags."
+          - 'result.repository.tags == {"Environment": "development"}'
+
+    - name: Replace the tags again (check mode)
+      ecs_ecr: *replace_tags
+      register: result_check
+      check_mode: true
+
+    - name: Replace the tags again
+      ecs_ecr: *replace_tags
+      register: result_real
+
+    - name: It should not change
+      assert:
+        that:
+          - result_check is not changed
+          - result_real is not changed
+          - 'result_real.repository.tags == {"Environment": "development"}'
+
+    - name: Remove all tags (check mode)
+      ecs_ecr: &remove_tags
+        name: '{{ ecr_name }}'
+        tags: {}
+      register: result
+      check_mode: true
+
+    - name: It should report the tag removal
+      assert:
+        that:
+          - result is changed
+          - 'result.msg == "Check mode: would have updated the tags."'
+          - 'result.repository.tags == {}'
+
+    - name: Remove all tags
+      ecs_ecr: *remove_tags
+      register: result
+
+    - name: It should remove every tag
+      assert:
+        that:
+          - result is changed
+          - result.msg == "Updated the tags."
+          - 'result.repository.tags == {}'
+
+    - name: Remove all tags again (check mode)
+      ecs_ecr: *remove_tags
+      register: result_check
+      check_mode: true
+
+    - name: Remove all tags again
+      ecs_ecr: *remove_tags
+      register: result_real
+
+    - name: It should not change
+      assert:
+        that:
+          - result_check is not changed
+          - result_real is not changed
+          - 'result_real.repository.tags == {}'
+
   always:
 
     - name: Delete lingering ECR repository

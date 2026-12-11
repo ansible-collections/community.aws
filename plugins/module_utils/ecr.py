@@ -4,12 +4,15 @@
 from typing import Any
 from typing import Callable
 from typing import Dict
+from typing import List
 from typing import Optional
 
 from ansible_collections.amazon.aws.plugins.module_utils.botocore import is_boto3_error_code
 from ansible_collections.amazon.aws.plugins.module_utils.errors import AWSErrorHandler
 from ansible_collections.amazon.aws.plugins.module_utils.exceptions import AnsibleAWSError
 from ansible_collections.amazon.aws.plugins.module_utils.retries import AWSRetry
+from ansible_collections.amazon.aws.plugins.module_utils.tagging import ansible_dict_to_boto3_tag_list
+from ansible_collections.amazon.aws.plugins.module_utils.tagging import boto3_tag_list_to_ansible_dict
 
 
 class AnsibleEcrError(AnsibleAWSError):
@@ -55,6 +58,24 @@ def get_repository_policy(client, name: str, registry_id: Optional[str] = None) 
 @AWSRetry.jittered_backoff()
 def get_lifecycle_policy(client, name: str, registry_id: Optional[str] = None) -> Optional[str]:
     return client.get_lifecycle_policy(repositoryName=name, **_registry_kwargs(registry_id)).get("lifecyclePolicyText")
+
+
+@EcrErrorHandler.list_error_handler("list tags for repository {arn}", None)
+@AWSRetry.jittered_backoff()
+def list_repository_tags(client, arn: str) -> Optional[Dict[str, str]]:
+    return boto3_tag_list_to_ansible_dict(client.list_tags_for_resource(resourceArn=arn).get("tags", []))
+
+
+@EcrErrorHandler.common_error_handler("tag repository {arn}")
+@AWSRetry.jittered_backoff()
+def tag_repository(client, arn: str, tags: Dict[str, str]) -> None:
+    client.tag_resource(resourceArn=arn, tags=ansible_dict_to_boto3_tag_list(tags))
+
+
+@EcrErrorHandler.common_error_handler("untag repository {arn}")
+@AWSRetry.jittered_backoff()
+def untag_repository(client, arn: str, tag_keys: List[str]) -> None:
+    client.untag_resource(resourceArn=arn, tagKeys=tag_keys)
 
 
 @EcrErrorHandler.common_error_handler("describe KMS key {key_id}")

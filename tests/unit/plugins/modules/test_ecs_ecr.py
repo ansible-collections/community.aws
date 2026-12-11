@@ -54,6 +54,8 @@ def fixture_module():
         purge_lifecycle_policy=None,
         scan_on_push=False,
         encryption_configuration=None,
+        tags=None,
+        purge_tags=True,
     )
     module.exit_json.side_effect = _raise(AnsibleExitJson)
     module.fail_json.side_effect = _raise(AnsibleFailJson)
@@ -532,3 +534,132 @@ def test_main_fails_on_client_error(m_module_class, module):
     ecs_ecr.main()
 
     module.fail_json_aws.assert_called_once_with(error, msg="Failed to connect to AWS.")
+
+
+# U5 — tags
+
+ARN = f"arn:aws:ecr:eu-west-1:{ACCOUNT}:repository/{NAME}"
+
+
+@patch(module_name + ".list_repository_tags")
+def test_ensure_tags_not_requested(m_list, module):
+    assert ecs_ecr._ensure_tags("client", module, _repo(repositoryArn=ARN), False) == (None, None)
+    m_list.assert_not_called()
+
+
+@patch(module_name + ".list_repository_tags")
+def test_ensure_tags_on_create(m_list, module):
+    module.params["tags"] = {"Env": "prod"}
+
+    assert ecs_ecr._ensure_tags("client", module, _repo(), True) == (None, {"Env": "prod"})
+    m_list.assert_not_called()
+
+
+@pytest.mark.parametrize("current", [{"Env": "prod"}, None])
+@patch(module_name + ".tag_repository")
+@patch(module_name + ".untag_repository")
+@patch(module_name + ".list_repository_tags")
+def test_ensure_tags_no_change(m_list, m_untag, m_tag, module, current):
+    module.params["tags"] = {"Env": "prod"} if current else {}
+    m_list.return_value = current
+
+    assert ecs_ecr._ensure_tags("client", module, _repo(repositoryArn=ARN), False) == (None, current or {})
+    m_list.assert_called_once_with("client", ARN)
+    m_untag.assert_not_called()
+    m_tag.assert_not_called()
+
+
+@pytest.mark.parametrize("check_mode", [False, True])
+@pytest.mark.parametrize(
+    "desired,purge,to_add,to_remove,expected",
+    [
+        ({"Env": "prod", "Team": "a"}, True, {"Team": "a"}, None, {"Env": "prod", "Team": "a"}),
+        ({}, True, None, ["Env"], {}),
+        ({"Env": "dev"}, True, {"Env": "dev"}, None, {"Env": "dev"}),
+        ({"Team": "a"}, True, {"Team": "a"}, ["Env"], {"Team": "a"}),
+        ({"Team": "a"}, False, {"Team": "a"}, None, {"Env": "prod", "Team": "a"}),
+    ],
+)
+@patch(module_name + ".tag_repository")
+@patch(module_name + ".untag_repository")
+@patch(module_name + ".list_repository_tags")
+def test_ensure_tags_change(m_list, m_untag, m_tag, module, check_mode, desired, purge, to_add, to_remove, expected):
+    module.check_mode = check_mode
+    module.params["tags"] = desired
+    module.params["purge_tags"] = purge
+    m_list.return_value = {"Env": "prod"}
+
+    assert ecs_ecr._ensure_tags("client", module, _repo(repositoryArn=ARN), False) == ("updated the tags", expected)
+    if check_mode or to_remove is None:
+        m_untag.assert_not_called()
+    else:
+        m_untag.assert_called_once_with("client", ARN, to_remove)
+    if check_mode or to_add is None:
+        m_tag.assert_not_called()
+    else:
+        m_tag.assert_called_once_with("client", ARN, to_add)
+
+
+@pytest.mark.parametrize("tags,expected", [({"Env": "prod"}, [{"Key": "Env", "Value": "prod"}]), ({}, None)])
+@patch(module_name + ".create_repository")
+def test_create_repository_with_tags(m_create, module, tags, expected):
+    module.params["tags"] = tags
+
+    ecs_ecr._create_repository("client", module, None)
+
+    assert m_create.call_args.kwargs.get("tags") == expected
+
+
+@pytest.mark.parametrize("check_mode", [False, True])
+@patch(module_name + ".get_repository")
+@patch(module_name + ".create_repository")
+def test_ensure_present_creates_with_tags(m_create, m_get, module, check_mode):
+    module.check_mode = check_mode
+    module.params["tags"] = {"Env": "prod"}
+    m_create.return_value = _repo(repositoryArn=ARN)
+    m_get.return_value = _repo(repositoryArn=ARN)
+
+    with pytest.raises(AnsibleExitJson) as e:
+        ecs_ecr.ensure_present("client", module, None, None, None)
+
+    result = e.value.kwargs
+    assert result["changed"] is True
+    assert result["repository"]["tags"] == {"Env": "prod"}
+
+
+@pytest.mark.parametrize("check_mode", [False, True])
+@patch(module_name + ".get_repository")
+@patch(module_name + ".get_repository_policy")
+@patch(module_name + ".tag_repository")
+@patch(module_name + ".list_repository_tags")
+def test_ensure_present_updates_tags(m_list, m_tag, m_get_policy, m_get, module, check_mode):
+    module.check_mode = check_mode
+    module.params["tags"] = {"Env": "prod"}
+    m_list.return_value = {}
+    m_get_policy.return_value = None
+    m_get.return_value = _repo(repositoryArn=ARN)
+
+    with pytest.raises(AnsibleExitJson) as e:
+        ecs_ecr.ensure_present("client", module, _repo(repositoryArn=ARN), None, None)
+
+    result = e.value.kwargs
+    assert result["changed"] is True
+    assert result["repository"]["tags"] == {"Env": "prod"}
+    if check_mode:
+        assert result["msg"] == "Check mode: would have updated the tags."
+        m_tag.assert_not_called()
+    else:
+        assert result["msg"] == "Updated the tags."
+        m_tag.assert_called_once_with("client", ARN, {"Env": "prod"})
+
+
+@patch(module_name + ".get_repository_policy")
+@patch(module_name + ".list_repository_tags")
+def test_ensure_present_omits_tags_when_not_requested(m_list, m_get_policy, module):
+    m_get_policy.return_value = None
+
+    with pytest.raises(AnsibleExitJson) as e:
+        ecs_ecr.ensure_present("client", module, _repo(repositoryArn=ARN), None, None)
+
+    assert "tags" not in e.value.kwargs["repository"]
+    m_list.assert_not_called()
