@@ -1,0 +1,3 @@
+bugfixes:
+  - cloudfront_distribution - Fix the module reporting a change and updating the distribution on every run. Defaults the API returns but the module does not send (function associations, gRPC, trusted key groups, origin connection settings, Origin Shield disabled, S3 origin read timeout) and the order of aliases and allowed methods are now ignored when comparing (https://github.com/ansible-collections/community.aws/pull/2569).
+  - cloudfront_distribution - Keep the existing default cache behavior when ``default_cache_behavior`` is omitted, instead of rebuilding it and dropping settings such as ``cache_policy_id``, ``origin_request_policy_id`` and function associations (https://github.com/ansible-collections/community.aws/pull/2569).

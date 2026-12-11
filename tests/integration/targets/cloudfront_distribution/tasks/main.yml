@@ -154,8 +154,7 @@
   - name: ensure the 'ipv6_enabled' value has changed (new value is true)
     assert:
       that:
-        # FixMe : idempotency issues
-        # - not cf_update_ipv6.changed
+        - not cf_update_ipv6.changed
         - cf_update_ipv6.is_ipv6_enabled
   
   - name: Ensure that default value of 'http_version' is 'http2'
@@ -236,26 +235,25 @@
         - update_origin_origin_shield.origins['elements'][0].origin_shield.enabled
         - update_origin_origin_shield.origins['elements'][0].origin_shield.origin_shield_region == aws_region
 
-  # TODO: fix module idempotency issue
-  # - name: enable origin Origin Shield again to test idempotency
-  #   cloudfront_distribution:
-  #     distribution_id: "{{ distribution_id }}"
-  #     origins:
-  #     - domain_name: "{{ cloudfront_hostname }}-origin.example.com"
-  #       custom_origin_config:
-  #         http_port: 8080
-  #       origin_shield:
-  #         enabled: true
-  #         origin_shield_region: '{{ aws_region }}'
-  #     state: present
-  #   register: update_origin_origin_shield_idempotency
+  - name: enable origin Origin Shield again to test idempotency
+    cloudfront_distribution:
+      distribution_id: "{{ distribution_id }}"
+      origins:
+      - domain_name: "{{ cloudfront_hostname }}-origin.example.com"
+        custom_origin_config:
+          http_port: 8080
+        origin_shield:
+          enabled: true
+          origin_shield_region: '{{ aws_region }}'
+      state: present
+    register: update_origin_origin_shield_idempotency
 
-  # - name: test idempotency for Origin Shield
-  #   assert:
-  #     that:
-  #       - not update_origin_origin_shield_idempotency.changed
-  #       - update_origin_origin_shield_idempotency.origins['elements'][0].origin_shield.enabled
-  #       - update_origin_origin_shield_idempotency.origins['elements'][0].origin_shield.origin_shield_region == '{{ aws_region }}'
+  - name: test idempotency for Origin Shield
+    assert:
+      that:
+        - not update_origin_origin_shield_idempotency.changed
+        - update_origin_origin_shield_idempotency.origins['elements'][0].origin_shield.enabled
+        - update_origin_origin_shield_idempotency.origins['elements'][0].origin_shield.origin_shield_region == '{{ aws_region }}'
 
   - name: disable origin Origin Shield
     cloudfront_distribution:
@@ -397,14 +395,15 @@
       default_root_object: index.php
       state: present
     retries: 3
-    delay: 3  
-    register: cf_update_default_root_object    
+    delay: 3
+    register: cf_update_default_root_object_idempotency
 
   - name: ensure origin was updated
     assert:
       that:
         - "cf_update_default_root_object.default_root_object == 'index.php'"
         - cf_update_default_root_object.changed
+        - not cf_update_default_root_object_idempotency.changed
 
   - name: add tags to existing distribution
     cloudfront_distribution:
