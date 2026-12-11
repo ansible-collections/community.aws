@@ -1913,6 +1913,7 @@ web_acl_id:
   sample: abcd1234-1234-abcd-abcd-abcd12345678
 """
 
+import copy
 import datetime
 import re
 from collections import OrderedDict
@@ -1935,6 +1936,47 @@ from ansible_collections.amazon.aws.plugins.module_utils.tagging import boto3_ta
 from ansible_collections.amazon.aws.plugins.module_utils.tagging import compare_aws_tags
 
 from ansible_collections.community.aws.plugins.module_utils.modules import AnsibleCommunityAWSModule as AnsibleAWSModule
+
+# Defaults the API returns but the module does not send, and lists it reorders.
+CACHE_BEHAVIOR_DEFAULTS = {
+    "FunctionAssociations": {"Quantity": 0},
+    "GrpcConfig": {"Enabled": False},
+    "TrustedKeyGroups": {"Enabled": False, "Quantity": 0},
+}
+ORIGIN_DEFAULTS = {
+    "ConnectionAttempts": 3,
+    "ConnectionTimeout": 10,
+    "OriginAccessControlId": "",
+    "OriginShield": {"Enabled": False},
+}
+S3_ORIGIN_DEFAULTS = {"OriginReadTimeout": 30}
+
+
+def drop_defaults(node, defaults):
+    for key, value in defaults.items():
+        if node.get(key) == value:
+            node.pop(key)
+
+
+def sort_items(node):
+    if isinstance(node, dict) and isinstance(node.get("Items"), list):
+        node["Items"] = sorted(node["Items"])
+
+
+def normalize_distribution_config(config):
+    config = copy.deepcopy(config)
+    sort_items(config.get("Aliases"))
+    behaviors = [config.get("DefaultCacheBehavior") or {}]
+    behaviors += (config.get("CacheBehaviors") or {}).get("Items") or []
+    for behavior in behaviors:
+        drop_defaults(behavior, CACHE_BEHAVIOR_DEFAULTS)
+        methods = behavior.get("AllowedMethods") or {}
+        sort_items(methods)
+        sort_items(methods.get("CachedMethods"))
+    for origin in (config.get("Origins") or {}).get("Items") or []:
+        drop_defaults(origin, ORIGIN_DEFAULTS)
+        drop_defaults(origin.get("S3OriginConfig") or {}, S3_ORIGIN_DEFAULTS)
+    return config
 
 
 def change_dict_key_name(dictionary, old_key, new_key):
@@ -2404,6 +2446,10 @@ class CloudFrontValidationManager(object):
 
     def validate_cache_behavior(self, config, cache_behavior, valid_origins, is_default_cache=False):
         if is_default_cache and cache_behavior is None:
+            # Keep the existing behavior as is: rebuilding it would drop the
+            # settings the validators below don't handle, such as CachePolicyId.
+            if config.get("target_origin_id") in [o["id"] for o in valid_origins.get("items", [])]:
+                return config
             cache_behavior = {}
         if cache_behavior is None and valid_origins is not None:
             return config
@@ -3092,7 +3138,9 @@ def main():
         result.pop("ResponseMetadata", None)
 
     if update:
-        changed = config != distribution["Distribution"]["DistributionConfig"]
+        changed = normalize_distribution_config(config) != normalize_distribution_config(
+            distribution["Distribution"]["DistributionConfig"]
+        )
         if changed:
             result = update_distribution(client, module, config, distribution_id, e_tag)
         else:
@@ -3104,7 +3152,10 @@ def main():
         duplicate_keys_for_deprecation(result)
         result["distribution_config"]["tags"] = config["tags"] = list_tags_for_resource(client, module, result["arn"])
         result["diff"] = dict()
-        diff = recursive_diff(distribution["Distribution"]["DistributionConfig"], config)
+        diff = recursive_diff(
+            normalize_distribution_config(distribution["Distribution"]["DistributionConfig"]),
+            normalize_distribution_config(config),
+        )
         if diff:
             result["diff"]["before"] = diff[0]
             result["diff"]["after"] = diff[1]
