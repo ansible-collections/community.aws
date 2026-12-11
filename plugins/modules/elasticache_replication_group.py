@@ -135,7 +135,8 @@ options:
   wait:
     description:
       - Wait for the replication group to become available or finish deleting.
-      - Set to V(false) to return without waiting.
+      - Set to V(false) to skip waiting for the final operation to finish.
+      - When changing tags and settings together, the module waits for tagging before submitting the settings update.
       - For a group that is creating, modifying, or snapshotting, rerun the task once the group is available.
     type: bool
     default: true
@@ -410,9 +411,27 @@ class ReplicationGroupManager:
                     msg="Existing replication groups only support enabling transit encryption in preferred mode."
                 )
             changes["TransitEncryptionMode"] = "preferred"
+        if (
+            changes.get("SnapshotRetentionLimit", 0) > 0
+            and not current.get("SnapshotRetentionLimit")
+            and not current.get("ClusterEnabled")
+        ):
+            source = current.get("SnapshottingClusterId") or next(
+                (
+                    member["CacheClusterId"]
+                    for group in current.get("NodeGroups", [])
+                    for member in group.get("NodeGroupMembers", [])
+                    if member.get("CurrentRole") == "primary"
+                ),
+                None,
+            )
+            if source:
+                changes["SnapshottingClusterId"] = source
         changes.update(self.member_changes())
         tags_changed = self.update_tags()
         if changes and not self.module.check_mode:
+            if tags_changed:
+                self.wait_for("available")
             self.group = self.client.modify_replication_group(
                 ReplicationGroupId=self.group_id, ApplyImmediately=True, **changes
             )["ReplicationGroup"]

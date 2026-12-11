@@ -148,6 +148,61 @@ def test_modifies_only_changed_fields(module, check_mode):
 
 
 @pytest.mark.parametrize(
+    "cluster_enabled, snapshot_source, expected_source",
+    [(False, None, "test-rg-002"), (False, "test-rg-001", "test-rg-001"), (True, None, None)],
+)
+def test_enables_backups_with_the_correct_snapshot_source(module, cluster_enabled, snapshot_source, expected_source):
+    module.params["snapshot_retention_limit"] = 1
+    describe_group(
+        module,
+        ClusterEnabled=cluster_enabled,
+        SnapshotRetentionLimit=0,
+        SnapshottingClusterId=snapshot_source,
+        NodeGroups=[
+            {
+                "NodeGroupMembers": [
+                    {"CacheClusterId": "test-rg-001", "CurrentRole": "replica"},
+                    {"CacheClusterId": "test-rg-002", "CurrentRole": "primary"},
+                ]
+            }
+        ],
+    )
+    manager = ReplicationGroupManager(module)
+    manager.client.modify_replication_group.return_value = {"ReplicationGroup": {"Status": "modifying"}}
+
+    assert manager.ensure_present() is True
+    request = dict(ReplicationGroupId="test-rg", ApplyImmediately=True, SnapshotRetentionLimit=1)
+    if expected_source:
+        request["SnapshottingClusterId"] = expected_source
+    manager.client.modify_replication_group.assert_called_once_with(**request)
+
+
+def test_waits_for_tag_changes_before_modifying_settings(module, monkeypatch):
+    monkeypatch.setattr(elasticache_replication_group, "sleep", Mock())
+    module.params.update(tags={"Application": "new"}, description="new")
+    group = {"ReplicationGroupId": "test-rg", "Status": "available", "ARN": "test-arn", "Description": "old"}
+    client = module.client.return_value
+    client.describe_replication_groups.side_effect = [
+        {"ReplicationGroups": [group]},
+        {"ReplicationGroups": [dict(group, Status="modifying")]},
+        {"ReplicationGroups": [group]},
+    ]
+    client.list_tags_for_resource.return_value = {"TagList": [{"Key": "Application", "Value": "old"}]}
+    client.modify_replication_group.return_value = {"ReplicationGroup": {"Status": "modifying"}}
+    manager = ReplicationGroupManager(module)
+
+    assert manager.ensure_present() is True
+    assert [call[0] for call in client.mock_calls] == [
+        "describe_replication_groups",
+        "list_tags_for_resource",
+        "add_tags_to_resource",
+        "describe_replication_groups",
+        "describe_replication_groups",
+        "modify_replication_group",
+    ]
+
+
+@pytest.mark.parametrize(
     "tags, purge_tags, check_mode, changed",
     [
         ({"Application": "new"}, True, False, True),
