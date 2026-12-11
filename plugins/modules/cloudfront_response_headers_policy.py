@@ -141,6 +141,7 @@ response_headers_policy:
 """
 
 import datetime
+import json
 
 try:
     from botocore.exceptions import BotoCoreError
@@ -195,6 +196,11 @@ class CloudfrontResponseHeadersPolicyService(object):
         matching_policy = self.find_response_headers_policy(name)
 
         changed = False
+
+        if matching_policy is not None and normalize_config(config) == normalize_config(
+            matching_policy["ResponseHeadersPolicy"]["ResponseHeadersPolicyConfig"]
+        ):
+            self.module.exit_json(changed=False, **camel_dict_to_snake_dict(matching_policy))
 
         if self.check_mode:
             self.module.exit_json(changed=True, response_headers_policy=camel_dict_to_snake_dict(config))
@@ -256,6 +262,26 @@ class CloudfrontResponseHeadersPolicyService(object):
                 v["Quantity"] = len(v["Items"])
 
         return dict_with_items
+
+
+def normalize_config(value):
+    # The update replaces the whole config, so compare it exactly, ignoring only
+    # what AWS fills in for an unset value: Quantity (implied by Items), empty
+    # lists and sections, and a disabled ServerTimingHeadersConfig.
+    if isinstance(value, dict):
+        result = {}
+        for k, v in value.items():
+            if k == "Quantity":
+                continue
+            if k == "ServerTimingHeadersConfig" and isinstance(v, dict) and not v.get("Enabled"):
+                continue
+            v = normalize_config(v)
+            if v not in (None, "", [], {}):
+                result[k] = v
+        return result
+    if isinstance(value, list):
+        return sorted((normalize_config(v) for v in value), key=lambda v: json.dumps(v, sort_keys=True, default=str))
+    return value
 
 
 def main():
