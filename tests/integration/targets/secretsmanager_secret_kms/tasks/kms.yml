@@ -1,0 +1,181 @@
+---
+# ============================================================
+# kms_key_id: customer managed key and the AWS managed key
+# ============================================================
+- block:
+  - name: Create a customer managed KMS key
+    kms_key:
+      alias: "{{ kms_alias }}"
+      state: present
+    register: kms_key
+
+  - name: Create secret with the AWS managed key
+    secretsmanager_secret:
+      name: "{{ secret_name }}-kms"
+      secret: "{{ super_secret_string }}"
+    register: result
+
+  - name: assert the secret is created without a customer managed key
+    assert:
+      that:
+        - result is changed
+        - result.secret.kms_key_id is not defined
+
+  - name: Name the AWS managed key explicitly - idempotency
+    secretsmanager_secret:
+      name: "{{ secret_name }}-kms"
+      secret: "{{ super_secret_string }}"
+      kms_key_id: alias/aws/secretsmanager
+    register: result
+
+  - name: assert nothing changed
+    assert:
+      that:
+        - result is not changed
+
+  - name: Switch to the customer managed key (CHECK_MODE)
+    secretsmanager_secret:
+      name: "{{ secret_name }}-kms"
+      secret: "{{ super_secret_string }}"
+      kms_key_id: "{{ kms_key.key_arn }}"
+    register: result
+    check_mode: true
+
+  - name: assert the key would change
+    assert:
+      that:
+        - result is changed
+        - 'result.msg == "Check mode: would have updated secret (KMS key)."'
+
+  - name: Switch to the customer managed key
+    secretsmanager_secret:
+      name: "{{ secret_name }}-kms"
+      secret: "{{ super_secret_string }}"
+      kms_key_id: "{{ kms_key.key_arn }}"
+    register: result
+
+  - name: assert the key changed
+    assert:
+      that:
+        - result is changed
+        - result.msg == "Secret updated (KMS key)."
+        - result.secret.kms_key_id is defined
+
+  - name: Switch to the customer managed key - idempotency (CHECK_MODE)
+    secretsmanager_secret:
+      name: "{{ secret_name }}-kms"
+      secret: "{{ super_secret_string }}"
+      kms_key_id: "{{ kms_key.key_arn }}"
+    register: result
+    check_mode: true
+
+  - name: assert nothing would change
+    assert:
+      that:
+        - result is not changed
+
+  - name: Switch to the customer managed key - idempotency
+    secretsmanager_secret:
+      name: "{{ secret_name }}-kms"
+      secret: "{{ super_secret_string }}"
+      kms_key_id: "{{ kms_key.key_arn }}"
+    register: result
+
+  - name: assert nothing changed
+    assert:
+      that:
+        - result is not changed
+
+  - name: Name the same key by its alias - idempotency
+    secretsmanager_secret:
+      name: "{{ secret_name }}-kms"
+      secret: "{{ super_secret_string }}"
+      kms_key_id: "alias/{{ kms_alias }}"
+    register: result
+
+  - name: assert nothing changed
+    assert:
+      that:
+        - result is not changed
+
+  - name: read the value encrypted with the customer managed key
+    set_fact:
+      stored_value: "{{ lookup('amazon.aws.secretsmanager_secret', secret_name ~ '-kms', **connection_args) }}"
+    no_log: true
+
+  - name: assert the value is readable
+    assert:
+      that:
+        - stored_value == super_secret_string
+
+  - name: Switch back to the AWS managed key
+    secretsmanager_secret:
+      name: "{{ secret_name }}-kms"
+      secret: "{{ super_secret_string }}"
+      kms_key_id: alias/aws/secretsmanager
+    register: result
+
+  - name: assert the key changed
+    assert:
+      that:
+        - result is changed
+        - result.msg == "Secret updated (KMS key)."
+
+  - name: Switch back to the AWS managed key - idempotency
+    secretsmanager_secret:
+      name: "{{ secret_name }}-kms"
+      secret: "{{ super_secret_string }}"
+      kms_key_id: alias/aws/secretsmanager
+    register: result
+
+  - name: assert nothing changed
+    assert:
+      that:
+        - result is not changed
+
+  - name: Create secret with the customer managed key
+    secretsmanager_secret:
+      name: "{{ secret_name }}-kms-create"
+      secret: "{{ super_secret_string }}"
+      kms_key_id: "{{ kms_key.key_arn }}"
+    register: result
+
+  - name: assert the secret is created with the key
+    assert:
+      that:
+        - result is changed
+        - result.secret.kms_key_id is defined
+
+  - name: Create secret with the customer managed key - idempotency
+    secretsmanager_secret:
+      name: "{{ secret_name }}-kms-create"
+      secret: "{{ super_secret_string }}"
+      kms_key_id: "{{ kms_key.key_arn }}"
+    register: result
+
+  - name: assert nothing changed
+    assert:
+      that:
+        - result is not changed
+
+  always:
+  - name: remove the secret switched between keys
+    secretsmanager_secret:
+      name: "{{ secret_name }}-kms"
+      state: absent
+      recovery_window: 0
+    ignore_errors: yes
+
+  - name: remove the secret created with the customer managed key
+    secretsmanager_secret:
+      name: "{{ secret_name }}-kms-create"
+      state: absent
+      recovery_window: 0
+    ignore_errors: yes
+
+  - name: remove the customer managed KMS key
+    kms_key:
+      alias: "{{ kms_alias }}"
+      state: absent
+      pending_window: 7
+    ignore_errors: yes

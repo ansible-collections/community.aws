@@ -1,0 +1,5 @@
+---
+super_secret_string: 'Test12345'
+secret_name: "ansible-test-{{ tiny_prefix }}-secrets-manager-rotation"
+secret_manager_role: "ansible-test-{{ tiny_prefix }}-secrets-manager"
+lambda_name: "ansible-test-{{ tiny_prefix }}-secrets-manager-secret"

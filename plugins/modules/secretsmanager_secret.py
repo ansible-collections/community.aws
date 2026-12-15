@@ -1,5 +1,4 @@
 #!/usr/bin/python
-# -*- coding: utf-8 -*-
 
 # Copyright: (c) 2018, REY Remi
 # GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
@@ -10,7 +9,8 @@ module: secretsmanager_secret
 version_added: 1.0.0
 short_description: Manage secrets stored in AWS Secrets Manager
 description:
-  - Create, update, and delete secrets stored in AWS Secrets Manager.
+  - Creates, updates, and deletes secrets stored in AWS Secrets Manager.
+  - Manages the replicas of a secret in other regions.
   - Prior to release 5.0.0 this module was called C(community.aws.aws_secret).
     The usage did not change.
 author:
@@ -18,60 +18,69 @@ author:
 options:
   name:
     description:
-    - Friendly name for the secret you are creating.
+      - Friendly name for the secret you are creating.
     required: true
     type: str
   state:
     description:
-    - Whether the secret should be exist or not.
+      - Whether the secret should exist or not.
+      - With O(state=present), a secret that is scheduled for deletion is restored.
     default: 'present'
     choices: ['present', 'absent']
     type: str
   overwrite:
     description:
-    - Whether to overwrite an existing secret with the same name.
-    - If set to V(true), an existing secret with the same O(name) will be overwritten.
-    - If set to V(false), a secret with the given O(name) will only be created if none exists.
+      - Whether to overwrite an existing secret with the same name.
+      - If set to V(true), an existing secret with the same O(name) will be overwritten.
+      - If set to V(false), a secret with the given O(name) will only be created if none exists.
+        O(description), O(kms_key_id), O(secret) and O(json_secret) of an existing secret are left unchanged.
     type: bool
-    default: True
+    default: true
     version_added: 5.3.0
   recovery_window:
     description:
-    - Only used if state is absent.
-    - Specifies the number of days that Secrets Manager waits before it can delete the secret.
-    - If set to 0, the deletion is forced without recovery.
+      - Only used when O(state=absent).
+      - Specifies the number of days that Secrets Manager waits before it can delete the secret.
+      - If set to V(0), the deletion is forced without recovery, and the module waits up to
+        O(wait_timeout) seconds for the secret to be deleted.
     default: 30
     type: int
   description:
     description:
-    - Specifies a user-provided description of the secret.
+      - Specifies a user-provided description of the secret.
+      - When not set, the description of an existing secret is left unchanged.
+      - Set to an empty string to remove the description of an existing secret.
+      - Prior to release 13.0.0 this option defaulted to an empty string.
     type: str
-    default: ''
   replica:
     description:
-    - Specifies a list of regions and kms_key_ids (optional) to replicate the secret to
+      - Specifies a list of regions and KMS key IDs to replicate the secret to.
+      - Replicas in regions that are not listed are removed.
+      - When not set, the replicas of an existing secret are left unchanged.
+      - Mutually exclusive with O(replication_action).
     type: list
     elements: dict
     version_added: 5.3.0
     suboptions:
       region:
         description:
-          - Region to replicate secret to.
+          - Region to replicate the secret to.
         type: str
         required: true
       kms_key_id:
         description:
           - Specifies the ARN or alias of the AWS KMS customer master key (CMK) in the
-            destination region to be used (alias/aws/secretsmanager is assumed if not specified)
+            destination region to be used.
+          - C(alias/aws/secretsmanager) is assumed if not specified.
         type: str
         required: false
   replication_action:
     description:
       - Manage the lifecycle of secret replicas.
-      - Mutually exclusive with O(replica) parameter.
+      - Mutually exclusive with O(replica) and with O(state=absent).
       - V(promote_replica) stops replication to the replica in O(target_region), converting it to an independent secret.
       - V(remove_regions) removes replication from the regions specified in O(remove_replica_regions).
-      - The secret must already exist.
+      - The secret must already exist, and the task must target the secret's primary region.
     type: str
     choices: ['promote_replica', 'remove_regions']
     version_added: 12.1.0
@@ -93,166 +102,286 @@ options:
     version_added: 12.1.0
   wait_timeout:
     description:
-      - How long to wait, in seconds, for a O(replication_action) change, a description update or a tag update to propagate before failing.
+      - How long to wait, in seconds, for a O(replication_action) change, a description update, a tag update
+        or a forced deletion (O(recovery_window=0)) to propagate before failing.
     type: int
     default: 60
     version_added: 12.1.0
   kms_key_id:
     description:
-    - Specifies the ARN or alias of the AWS KMS customer master key (CMK) to be
-      used to encrypt the O(secret) values in the versions stored in this secret.
+      - Specifies the ARN or alias of the AWS KMS customer master key (CMK) to be
+        used to encrypt the O(secret) values in the versions stored in this secret.
+      - When not set, the key of an existing secret is left unchanged.
+      - The key can be given as a key ID, key ARN or alias. Naming the key of an existing secret in another form
+        is not a change.
     type: str
   secret_type:
     description:
-    - Specifies the type of data that you want to encrypt.
+      - Specifies the type of data that you want to encrypt.
     choices: ['binary', 'string']
     default: 'string'
     type: str
   secret:
     description:
-    - Specifies string or binary data that you want to encrypt and store in the new version of the secret.
-    - Mutually exclusive with the O(json_secret) option.
+      - Specifies string or binary data that you want to encrypt and store in the new version of the secret.
+      - Mutually exclusive with the O(json_secret) option.
+      - When neither O(secret) nor O(json_secret) is set, the value of an existing secret is left unchanged.
     default: ""
     type: str
   json_secret:
     description:
-    - Specifies JSON-formatted data that you want to encrypt and store in the new version of the
-      secret.
-    - Mutually exclusive with the O(secret) option.
+      - Specifies JSON-formatted data that you want to encrypt and store in the new version of the
+        secret.
+      - Mutually exclusive with the O(secret) option.
     type: json
     version_added: 4.1.0
   resource_policy:
     description:
-    - Specifies JSON-formatted resource policy to attach to the secret. Useful when granting cross-account access
-       to secrets.
-    required: false
+      - Specifies JSON-formatted resource policy to attach to the secret. Useful when granting cross-account access
+        to secrets.
+      - When not set, the resource policy of an existing secret is removed.
     type: json
     version_added: 3.1.0
   rotation_lambda:
     description:
-    - Specifies the ARN of the Lambda function that can rotate the secret.
+      - Specifies the ARN of the Lambda function that can rotate the secret.
+      - When not set, rotation of an existing secret is disabled.
+      - Enabling rotation, or changing the function, rotates the secret immediately.
     type: str
   rotation_interval:
     description:
-    - Specifies the number of days between automatic scheduled rotations of the secret.
+      - Specifies the number of days between automatic scheduled rotations of the secret.
+      - Only used when O(rotation_lambda) is set.
+      - Changing only the interval of a secret that already rotates doesn't rotate it immediately.
     default: 30
     type: int
+attributes:
+  check_mode:
+    support: full
+    description: Can run in check mode and report what would change without changing the target.
+  diff_mode:
+    support: none
+    description: Does not return details on what has changed.
 notes:
-  - Support for O(purge_tags) was added in release 4.0.0.
   - Replica lifecycle management (O(replication_action)) was added in release 12.1.0.
-  - The O(replication_action) and O(replica) parameters are mutually exclusive and cannot be used in the same task.
+  - Requires the C(secretsmanager:DescribeSecret), C(secretsmanager:GetSecretValue), C(secretsmanager:GetResourcePolicy),
+    C(secretsmanager:CreateSecret), C(secretsmanager:UpdateSecret), C(secretsmanager:DeleteSecret) and
+    C(secretsmanager:ListSecrets) IAM permissions.
+  - Depending on the options used, also requires the C(secretsmanager:RestoreSecret), C(secretsmanager:PutResourcePolicy),
+    C(secretsmanager:DeleteResourcePolicy), C(secretsmanager:RotateSecret), C(secretsmanager:CancelRotateSecret),
+    C(secretsmanager:TagResource), C(secretsmanager:UntagResource), C(secretsmanager:ReplicateSecretToRegions),
+    C(secretsmanager:RemoveRegionsFromReplication) and C(secretsmanager:StopReplicationToReplica) IAM permissions.
+  - When O(kms_key_id) names an existing secret's key in a different form (key ID, key ARN or alias), C(kms:DescribeKey)
+    is used to compare the two. Without that permission the keys are assumed to differ, and the secret is re-encrypted.
 extends_documentation_fragment:
-  - amazon.aws.region.modules
   - amazon.aws.common.modules
-  - amazon.aws.tags
+  - amazon.aws.region.modules
   - amazon.aws.boto3
+  - amazon.aws.tags
 """
 
 EXAMPLES = r"""
 - name: Add string to AWS Secrets Manager
   community.aws.secretsmanager_secret:
-    name: 'test_secret_string'
-    state: present
-    secret_type: 'string'
+    name: "test_secret_string"
+    state: "present"
+    secret_type: "string"
     secret: "{{ super_secret_string }}"
 
 - name: Add a secret with resource policy attached
   community.aws.secretsmanager_secret:
-    name: 'test_secret_string'
-    state: present
-    secret_type: 'string'
+    name: "test_secret_string"
+    state: "present"
+    secret_type: "string"
     secret: "{{ super_secret_string }}"
     resource_policy: "{{ lookup('template', 'templates/resource_policy.json.j2', convert_data=False) | string }}"
 
-- name: remove string from AWS Secrets Manager
+- name: Remove string from AWS Secrets Manager
   community.aws.secretsmanager_secret:
-    name: 'test_secret_string'
-    state: absent
-    secret_type: 'string'
-    secret: "{{ super_secret_string }}"
+    name: "test_secret_string"
+    state: "absent"
 
-- name: Only create a new secret, but do not update if alredy exists by name
+- name: Delete a secret immediately, without a recovery window
   community.aws.secretsmanager_secret:
-    name: 'random_string'
-    state: present
-    secret_type: 'string'
+    name: "test_secret_string"
+    state: "absent"
+    recovery_window: 0
+
+- name: Only create a new secret, but do not update it if it already exists
+  community.aws.secretsmanager_secret:
+    name: "random_string"
+    state: "present"
+    secret_type: "string"
     secret: "{{ lookup('community.general.random_string', length=16, special=false) }}"
     overwrite: false
 
 - name: Stop replication to a replica secret
   community.aws.secretsmanager_secret:
-    name: 'my-replicated-secret'
-    replication_action: promote_replica
-    target_region: 'us-west-2'
+    name: "my-replicated-secret"
+    replication_action: "promote_replica"
+    target_region: "us-west-2"
   # The replica in us-west-2 becomes an independent secret
   # Idempotent: returns changed=false if us-west-2 has no replica
 
 - name: Remove replication from multiple regions
   community.aws.secretsmanager_secret:
-    name: 'my-replicated-secret'
-    replication_action: remove_regions
+    name: "my-replicated-secret"
+    replication_action: "remove_regions"
     remove_replica_regions:
-      - 'us-east-2'
-      - 'eu-west-1'
+      - "us-east-2"
+      - "eu-west-1"
   # Removes replicas from specified regions
   # Idempotent: only removes regions that currently have replicas
 """
 
 RETURN = r"""
+msg:
+  description: A message describing what the module did, or would have done in check mode.
+  returned: always
+  type: str
+  sample: "Secret created."
+  version_added: 13.0.0
 secret:
-  description: The secret information
+  description:
+    - The secret information.
+    - An empty dictionary when the secret does not exist, when it is deleted with O(recovery_window=0),
+      and when it would be created in check mode.
+    - With O(state=absent), a secret that is scheduled for deletion is returned with RV(secret.deleted_date) set.
+    - Prior to release 13.0.0, with O(state=absent) this was a string such as V(secret does not exist), or the
+      response of the delete call.
   returned: always
   type: complex
   contains:
     arn:
       description: The ARN of the secret.
-      returned: always
+      returned: when the secret exists
       type: str
-      sample: arn:aws:secretsmanager:eu-west-1:xxxxxxxxxx:secret:xxxxxxxxxxx
+      sample: "arn:aws:secretsmanager:eu-west-1:123456789012:secret:my_secret-AbCdEf"
+    name:
+      description: The secret name.
+      returned: when the secret exists
+      type: str
+      sample: "my_secret"
     description:
       description: A description of the secret.
       returned: when the secret has a description
       type: str
-      sample: An example description
-    last_accessed_date:
-      description: The date the secret was last accessed.
-      returned: always
+      sample: "An example description"
+    kms_key_id:
+      description: The ARN or alias of the KMS key used to encrypt the secret.
+      returned: when the secret is encrypted with a key other than C(aws/secretsmanager)
       type: str
-      sample: '2018-11-20T01:00:00+01:00'
+      sample: "arn:aws:kms:eu-west-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
+    created_date:
+      description: The date the secret was created.
+      returned: when the secret exists
+      type: str
+      sample: "2018-11-20T01:00:00+01:00"
+    last_accessed_date:
+      description: The date the secret was last accessed, rounded down to the day.
+      returned: when the secret has been retrieved
+      type: str
+      sample: "2018-11-20T01:00:00+01:00"
     last_changed_date:
       description: The date the secret was last modified.
-      returned: always
+      returned: when the secret exists
       type: str
-      sample: '2018-11-20T12:16:38.433000+01:00'
-    name:
-      description: The secret name.
-      returned: always
+      sample: "2018-11-20T12:16:38.433000+01:00"
+    last_rotated_date:
+      description: The date the secret was last rotated.
+      returned: when the secret has been rotated
       type: str
-      sample: my_secret
+      sample: "2018-11-20T12:16:38.433000+01:00"
+    next_rotation_date:
+      description: The date the secret is next scheduled to rotate.
+      returned: when rotation is enabled
+      type: str
+      sample: "2018-12-20T00:00:00+01:00"
+    deleted_date:
+      description: The date the secret is scheduled for deletion.
+      returned: when the secret is scheduled for deletion
+      type: str
+      sample: "2018-12-20T12:16:38.433000+01:00"
     rotation_enabled:
-      description: The secret rotation status.
-      returned: always
+      description: Whether automatic rotation is enabled for the secret.
+      returned: when rotation has been configured for the secret
       type: bool
       sample: false
-    version_ids_to_stages:
-      description: Provide the secret version ids and the associated secret stage.
-      returned: always
+    rotation_lambda_arn:
+      description: The ARN of the Lambda function that rotates the secret.
+      returned: when a rotation function has been configured
+      type: str
+      sample: "arn:aws:lambda:eu-west-1:123456789012:function:my-rotation-function"
+    rotation_rules:
+      description: The rotation schedule of the secret.
+      returned: when rotation has been configured for the secret
       type: dict
-      sample: { "dc1ed59b-6d8e-4450-8b41-536dfe4600a9": [ "AWSCURRENT" ] }
+      contains:
+        automatically_after_days:
+          description: The number of days between rotations.
+          returned: when the schedule is set in days
+          type: int
+          sample: 30
+        duration:
+          description: The length of the rotation window in hours.
+          returned: when a rotation window is set
+          type: str
+          sample: "3h"
+        schedule_expression:
+          description: A C(cron()) or C(rate()) expression that defines the schedule.
+          returned: when the schedule is set as an expression
+          type: str
+          sample: "rate(30 days)"
+    owning_service:
+      description: The ID of the service that created the secret.
+      returned: when the secret is managed by another AWS service
+      type: str
+      sample: "rds"
+    primary_region:
+      description: The region where the primary secret is stored.
+      returned: when available
+      type: str
+      sample: "eu-west-1"
     replication_status:
       description:
         - Replication status for each replica region.
-        - Not present if the secret has no replicas.
         - After promoting a replica with O(replication_action=promote_replica), the promoted
           region no longer appears in this list (it is now an independent secret).
-      returned: when secret has replicas
+      returned: when the secret has replicas
       type: list
       elements: dict
       version_added: 12.1.0
-      sample:
-        - region: "us-east-2"
-          status: "InSync"
-          kms_key_id: "alias/aws/secretsmanager"
+      contains:
+        region:
+          description: The region of the replica.
+          returned: always
+          type: str
+          sample: "us-east-2"
+        kms_key_id:
+          description: The ARN or alias of the KMS key used to encrypt the replica.
+          returned: always
+          type: str
+          sample: "alias/aws/secretsmanager"
+        status:
+          description: The replication status of the replica.
+          returned: always
+          type: str
+          sample: "InSync"
+        status_message:
+          description: A message describing the replication status.
+          returned: when available
+          type: str
+          sample: "Replication succeeded"
+        last_accessed_date:
+          description: The date the replica was last accessed.
+          returned: when the replica has been retrieved
+          type: str
+          sample: "2018-11-20T01:00:00+01:00"
+    version_ids_to_stages:
+      description: The secret version IDs and the staging labels attached to each.
+      returned: when the secret has versions
+      type: dict
+      sample: {"dc1ed59b-6d8e-4450-8b41-536dfe4600a9": ["AWSCURRENT"]}
     tags:
       description:
         - A list of dictionaries representing the tags associated with the secret in the standard boto3 format.
@@ -263,24 +392,45 @@ secret:
         key:
           description: The name or key of the tag.
           type: str
-          example: MyTag
-          returned: success
+          sample: "MyTag"
+          returned: always
         value:
           description: The value of the tag.
           type: str
-          example: Some value.
-          returned: success
+          sample: "Some value."
+          returned: always
     tags_dict:
       description: A dictionary representing the tags associated with the secret.
       type: dict
       returned: when the secret has tags
-      example: {'MyTagName': 'Some Value'}
+      sample: {"MyTagName": "Some Value"}
       version_added: 4.0.0
+    type:
+      description: The type of a managed external secret.
+      returned: when the secret is a managed external secret
+      type: str
+      sample: "SecretsManagerExternalSecret"
+    external_secret_rotation_metadata:
+      description: Rotation metadata of a managed external secret.
+      returned: when the secret is a managed external secret
+      type: list
+      elements: dict
+      sample: [{"key": "MetadataKey", "value": "MetadataValue"}]
+    external_secret_rotation_role_arn:
+      description: The ARN of the role used to rotate a managed external secret.
+      returned: when the secret is a managed external secret
+      type: str
+      sample: "arn:aws:iam::123456789012:role/my-rotation-role"
 """
 
 import json
 import time
-from traceback import format_exc
+from typing import Any
+from typing import Callable
+from typing import Dict
+from typing import List
+from typing import Optional
+from typing import Tuple
 
 try:
     from botocore.exceptions import BotoCoreError
@@ -288,525 +438,551 @@ try:
 except ImportError:
     pass  # handled by AnsibleAWSModule
 
-from ansible.module_utils._text import to_bytes
 from ansible.module_utils.common.dict_transformations import camel_dict_to_snake_dict
-from ansible.module_utils.common.dict_transformations import snake_dict_to_camel_dict
+from ansible.module_utils.common.text.converters import to_bytes
 
+from ansible_collections.amazon.aws.plugins.module_utils.arn import parse_aws_arn
+from ansible_collections.amazon.aws.plugins.module_utils.exceptions import AnsibleAWSError
 from ansible_collections.amazon.aws.plugins.module_utils.policy import compare_policies
 from ansible_collections.amazon.aws.plugins.module_utils.tagging import ansible_dict_to_boto3_tag_list
 from ansible_collections.amazon.aws.plugins.module_utils.tagging import boto3_tag_list_to_ansible_dict
 from ansible_collections.amazon.aws.plugins.module_utils.tagging import compare_aws_tags
 
 from ansible_collections.community.aws.plugins.module_utils.modules import AnsibleCommunityAWSModule as AnsibleAWSModule
+from ansible_collections.community.aws.plugins.module_utils.secretsmanager import cancel_rotate_secret
+from ansible_collections.community.aws.plugins.module_utils.secretsmanager import create_secret
+from ansible_collections.community.aws.plugins.module_utils.secretsmanager import delete_resource_policy
+from ansible_collections.community.aws.plugins.module_utils.secretsmanager import delete_secret
+from ansible_collections.community.aws.plugins.module_utils.secretsmanager import describe_secret
+from ansible_collections.community.aws.plugins.module_utils.secretsmanager import get_kms_key_arn
+from ansible_collections.community.aws.plugins.module_utils.secretsmanager import get_resource_policy
+from ansible_collections.community.aws.plugins.module_utils.secretsmanager import get_restored_resource_policy
+from ansible_collections.community.aws.plugins.module_utils.secretsmanager import get_restored_secret_value
+from ansible_collections.community.aws.plugins.module_utils.secretsmanager import get_secret_value
+from ansible_collections.community.aws.plugins.module_utils.secretsmanager import put_resource_policy
+from ansible_collections.community.aws.plugins.module_utils.secretsmanager import remove_regions_from_replication
+from ansible_collections.community.aws.plugins.module_utils.secretsmanager import replicate_secret_to_regions
+from ansible_collections.community.aws.plugins.module_utils.secretsmanager import restore_secret
+from ansible_collections.community.aws.plugins.module_utils.secretsmanager import rotate_secret
+from ansible_collections.community.aws.plugins.module_utils.secretsmanager import stop_replication_to_replica
+from ansible_collections.community.aws.plugins.module_utils.secretsmanager import tag_secret
+from ansible_collections.community.aws.plugins.module_utils.secretsmanager import untag_secret
+from ansible_collections.community.aws.plugins.module_utils.secretsmanager import update_secret
+from ansible_collections.community.aws.plugins.module_utils.secretsmanager import wait_for_secret_deleted
+
+_POLL_DELAY = 2
+_AWS_MANAGED_KMS_KEY = "alias/aws/secretsmanager"
 
 
-class Secret(object):
-    """An object representation of the Secret described by the self.module args"""
-
-    def __init__(
-        self,
-        name,
-        secret_type,
-        secret,
-        resource_policy=None,
-        description="",
-        kms_key_id=None,
-        tags=None,
-        lambda_arn=None,
-        rotation_interval=None,
-        replica_regions=None,
-    ):
-        self.name = name
-        self.description = description
-        self.replica_regions = replica_regions
-        self.kms_key_id = kms_key_id
-        if secret_type == "binary":
-            self.secret_type = "SecretBinary"
-        else:
-            self.secret_type = "SecretString"
-        self.secret = secret
-        self.resource_policy = resource_policy
-        self.tags = tags or {}
-        self.rotation_enabled = False
-        if lambda_arn:
-            self.rotation_enabled = True
-            self.rotation_lambda_arn = lambda_arn
-            self.rotation_rules = {"AutomaticallyAfterDays": int(rotation_interval)}
-
-    @property
-    def create_args(self):
-        args = {"Name": self.name}
-        if self.description:
-            args["Description"] = self.description
-        if self.kms_key_id:
-            args["KmsKeyId"] = self.kms_key_id
-        if self.replica_regions:
-            add_replica_regions = []
-            for replica in self.replica_regions:
-                if replica["kms_key_id"]:
-                    add_replica_regions.append({"Region": replica["region"], "KmsKeyId": replica["kms_key_id"]})
-                else:
-                    add_replica_regions.append({"Region": replica["region"]})
-            args["AddReplicaRegions"] = add_replica_regions
-        if self.tags:
-            args["Tags"] = ansible_dict_to_boto3_tag_list(self.tags)
-        args[self.secret_type] = self.secret
-        return args
-
-    @property
-    def update_args(self):
-        args = {"SecretId": self.name}
-        if self.description:
-            args["Description"] = self.description
-        if self.kms_key_id:
-            args["KmsKeyId"] = self.kms_key_id
-        args[self.secret_type] = self.secret
-        return args
-
-    @property
-    def secret_resource_policy_args(self):
-        args = {"SecretId": self.name}
-        if self.resource_policy:
-            args["ResourcePolicy"] = self.resource_policy
-        return args
-
-    @property
-    def boto3_tags(self):
-        return ansible_dict_to_boto3_tag_list(self.Tags)
-
-    def as_dict(self):
-        result = self.__dict__
-        result.pop("tags")
-        return snake_dict_to_camel_dict(result)
-
-
-class SecretsManagerInterface(object):
-    """An interface with SecretsManager"""
-
-    def __init__(self, module):
-        self.module = module
-        self.client = self.module.client("secretsmanager")
-
-    def get_secret(self, name):
-        try:
-            secret = self.client.describe_secret(SecretId=name)
-        except self.client.exceptions.ResourceNotFoundException:
-            secret = None
-        except Exception as e:
-            self.module.fail_json_aws(e, msg="Failed to describe secret")
-        return secret
-
-    def get_resource_policy(self, name):
-        try:
-            resource_policy = self.client.get_resource_policy(SecretId=name)
-        except self.client.exceptions.ResourceNotFoundException:
-            resource_policy = None
-        except (BotoCoreError, ClientError) as e:
-            self.module.fail_json_aws(e, msg="Failed to get secret resource policy")
-        return resource_policy
-
-    def create_secret(self, secret):
-        if self.module.check_mode:
-            self.module.exit_json(changed=True)
-        try:
-            created_secret = self.client.create_secret(**secret.create_args)
-        except (BotoCoreError, ClientError) as e:
-            self.module.fail_json_aws(e, msg="Failed to create secret")
-
-        if secret.rotation_enabled:
-            response = self.update_rotation(secret)
-            created_secret["VersionId"] = response.get("VersionId")
-        return created_secret
-
-    def update_secret(self, secret):
-        if self.module.check_mode:
-            self.module.exit_json(changed=True)
-        try:
-            response = self.client.update_secret(**secret.update_args)
-        except (BotoCoreError, ClientError) as e:
-            self.module.fail_json_aws(e, msg="Failed to update secret")
-        return response
-
-    def put_resource_policy(self, secret):
-        if self.module.check_mode:
-            self.module.exit_json(changed=True)
-        try:
-            json.loads(secret.secret_resource_policy_args.get("ResourcePolicy"))
-        except (TypeError, ValueError) as e:
-            self.module.fail_json(msg=f"Failed to parse resource policy as JSON: {str(e)}", exception=format_exc())
-
-        try:
-            response = self.client.put_resource_policy(**secret.secret_resource_policy_args)
-        except (BotoCoreError, ClientError) as e:
-            self.module.fail_json_aws(e, msg="Failed to update secret resource policy")
-        return response
-
-    def remove_replication(self, name, regions):
-        if self.module.check_mode:
-            self.module.exit_json(changed=True)
-        try:
-            response = self.client.remove_regions_from_replication(SecretId=name, RemoveReplicaRegions=regions)
-        except (BotoCoreError, ClientError) as e:
-            self.module.fail_json_aws(e, msg="Failed to remove regions from replication")
-        return response
-
-    def promote_replica(self, name, region):
-        """Promote a replica to standalone secret in specified region.
-
-        The stop_replication_to_replica API must be called from the target replica
-        region's client, not from the primary region.
-
-        Args:
-            name: secret name
-            region: target region where replica will be promoted
-
-        Returns: API response dict
-        """
-        if self.module.check_mode:
-            self.module.exit_json(
-                changed=True,
-                msg=f"Would stop replica in region '{region}' to ensure secret idempotency if not in check mode.",
-            )
-        try:
-            # Create a client for the target region
-            target_client = self.module.client("secretsmanager", region=region)
-            # Call the API from the target region (no Region parameter)
-            response = target_client.stop_replication_to_replica(SecretId=name)
-        except (BotoCoreError, ClientError) as e:
-            self.module.fail_json_aws(e, msg=f"Failed to promote replica in region {region} to standalone")
-        return response
-
-    def replicate_secret(self, name, regions):
-        if self.module.check_mode:
-            self.module.exit_json(changed=True)
-        try:
-            replica_regions = []
-            for replica in regions:
-                if replica["kms_key_id"]:
-                    replica_regions.append({"Region": replica["region"], "KmsKeyId": replica["kms_key_id"]})
-                else:
-                    replica_regions.append({"Region": replica["region"]})
-            response = self.client.replicate_secret_to_regions(SecretId=name, AddReplicaRegions=replica_regions)
-        except (BotoCoreError, ClientError) as e:
-            self.module.fail_json_aws(e, msg="Failed to replicate secret")
-        return response
-
-    def restore_secret(self, name):
-        if self.module.check_mode:
-            self.module.exit_json(changed=True)
-        try:
-            response = self.client.restore_secret(SecretId=name)
-        except (BotoCoreError, ClientError) as e:
-            self.module.fail_json_aws(e, msg="Failed to restore secret")
-        return response
-
-    def delete_secret(self, name, recovery_window):
-        if self.module.check_mode:
-            self.module.exit_json(changed=True)
-        try:
-            if recovery_window == 0:
-                response = self.client.delete_secret(SecretId=name, ForceDeleteWithoutRecovery=True)
-            else:
-                response = self.client.delete_secret(SecretId=name, RecoveryWindowInDays=recovery_window)
-        except (BotoCoreError, ClientError) as e:
-            self.module.fail_json_aws(e, msg="Failed to delete secret")
-        return response
-
-    def delete_resource_policy(self, name):
-        if self.module.check_mode:
-            self.module.exit_json(changed=True)
-        try:
-            response = self.client.delete_resource_policy(SecretId=name)
-        except (BotoCoreError, ClientError) as e:
-            self.module.fail_json_aws(e, msg="Failed to delete secret resource policy")
-        return response
-
-    def update_rotation(self, secret):
-        if secret.rotation_enabled:
-            try:
-                response = self.client.rotate_secret(
-                    SecretId=secret.name,
-                    RotationLambdaARN=secret.rotation_lambda_arn,
-                    RotationRules=secret.rotation_rules,
-                )
-            except (BotoCoreError, ClientError) as e:
-                self.module.fail_json_aws(e, msg="Failed to rotate secret secret")
-        else:
-            try:
-                response = self.client.cancel_rotate_secret(SecretId=secret.name)
-            except (BotoCoreError, ClientError) as e:
-                self.module.fail_json_aws(e, msg="Failed to cancel rotation")
-        return response
-
-    def tag_secret(self, secret_name, tags):
-        try:
-            self.client.tag_resource(SecretId=secret_name, Tags=tags)
-        except (BotoCoreError, ClientError) as e:
-            self.module.fail_json_aws(e, msg="Failed to add tag(s) to secret")
-
-    def untag_secret(self, secret_name, tag_keys):
-        try:
-            self.client.untag_resource(SecretId=secret_name, TagKeys=tag_keys)
-        except (BotoCoreError, ClientError) as e:
-            self.module.fail_json_aws(e, msg="Failed to remove tag(s) from secret")
-
-    def secrets_match(self, desired_secret, current_secret):
-        """Compare secrets except tags and rotation
-
-        Args:
-            desired_secret: camel dict representation of the desired secret state.
-            current_secret: secret reference as returned by the secretsmanager api.
-
-        Returns: bool
-        """
-        if desired_secret.description != current_secret.get("Description", ""):
-            return False
-        if desired_secret.kms_key_id != current_secret.get("KmsKeyId"):
-            return False
-        current_secret_value = self.client.get_secret_value(SecretId=current_secret.get("Name"))
-        if desired_secret.secret_type == "SecretBinary":
-            desired_value = to_bytes(desired_secret.secret)
-        else:
-            desired_value = desired_secret.secret
-        if desired_value != current_secret_value.get(desired_secret.secret_type):
-            return False
+def _same_kms_key(desired: str, current: Optional[str]) -> bool:
+    """Compares two KmsKeyId strings, without resolving them."""
+    # describe_secret returns KmsKeyId as it was set, and leaves it out when the secret was created
+    # without one (the AWS managed key). An empty KmsKeyId also means the AWS managed key.
+    if desired == current:
         return True
+    aws_managed = (None, "", _AWS_MANAGED_KMS_KEY)
+    return desired in aws_managed and current in aws_managed
 
 
-def rotation_match(desired_secret, current_secret):
-    """Compare secrets rotation configuration
-
-    Args:
-        desired_secret: camel dict representation of the desired secret state.
-        current_secret: secret reference as returned by the secretsmanager api.
-
-    Returns: bool
-    """
-    if desired_secret.rotation_enabled != current_secret.get("RotationEnabled", False):
+def _kms_key_needs_update(module, desired: Optional[str], current: Optional[str]) -> bool:
+    """The same key can be named by key ID, key ARN or alias, so differing strings are resolved to the
+    key ARN before they count as a change."""
+    if desired is None or _same_kms_key(desired, current):
         return False
-    if desired_secret.rotation_enabled:
-        if desired_secret.rotation_lambda_arn != current_secret.get("RotationLambdaARN"):
-            return False
-        if desired_secret.rotation_rules != current_secret.get("RotationRules"):
-            return False
-    return True
-
-
-def compare_regions(desired_secret, current_secret):
-    """Compare secrets replication configuration
-
-    Args:
-        desired_secret: camel dict representation of the desired secret state.
-        current_secret: secret reference as returned by the secretsmanager api.
-
-    Returns: bool
-    """
-    regions_to_set_replication = []
-    regions_to_remove_replication = []
-
-    if desired_secret.replica_regions is None:
-        return regions_to_set_replication, regions_to_remove_replication
-
-    if desired_secret.replica_regions:
-        regions_to_set_replication = desired_secret.replica_regions
-
-    for current_secret_region in current_secret.get("ReplicationStatus", []):
-        if regions_to_set_replication:
-            for desired_secret_region in regions_to_set_replication:
-                if current_secret_region["Region"] == desired_secret_region["region"]:
-                    regions_to_set_replication.remove(desired_secret_region)
-                else:
-                    regions_to_remove_replication.append(current_secret_region["Region"])
-        else:
-            regions_to_remove_replication.append(current_secret_region["Region"])
-
-    return regions_to_set_replication, regions_to_remove_replication
-
-
-def is_replica_in_region(current_secret, region):
-    """Check if a replica exists in the specified region.
-
-    Args:
-        current_secret: secret dict from AWS API
-        region: AWS region to check
-
-    Returns: bool - True if replica exists in region
-    """
-    return any(replica.get("Region") == region for replica in current_secret.get("ReplicationStatus", []))
-
-
-def get_region_from_arn(arn):
-    """Extract AWS region from an ARN.
-
-    Args:
-        arn: AWS ARN string (e.g., arn:aws:secretsmanager:us-west-2:123456789012:secret:my-secret)
-
-    Returns: str - AWS region (e.g., 'us-west-2'), or None if ARN is invalid
-    """
     try:
-        return arn.split(":")[3]
-    except (AttributeError, IndexError):
-        return None
-
-
-def is_primary_secret(current_secret):
-    """Check if the secret is a primary (not a replica).
-
-    A secret is a replica if it has a PrimaryRegion field that differs from
-    the secret's own region. AWS returns PrimaryRegion for both primary and
-    replica secrets - for primaries it matches the secret's region, for replicas
-    it points to a different region.
-
-    Args:
-        current_secret: secret dict from AWS API (must contain 'ARN')
-
-    Returns: bool - True if secret is primary (not a replica)
-    """
-    primary_region = current_secret.get("PrimaryRegion")
-    if not primary_region:
+        kms_client = _client(module, "kms")
+        desired_arn = get_kms_key_arn(kms_client, desired or _AWS_MANAGED_KMS_KEY)
+        current_arn = get_kms_key_arn(kms_client, current or _AWS_MANAGED_KMS_KEY)
+    except AnsibleAWSError as e:
+        module.warn(f"Unable to compare KMS keys {desired!r} and {current!r}, assuming they differ: {e}")
         return True
-
-    return get_region_from_arn(current_secret.get("ARN")) == primary_region
-
-
-def prepare_result_dict(secret_dict):
-    """Prepare secret result dictionary with tags conversion and cleanup.
-
-    Modifies the input dictionary in place by adding tags_dict and removing
-    response_metadata.
-
-    Args:
-        secret_dict: secret dictionary (already in snake_case), modified in place
-
-    Returns: the same secret dictionary (modified)
-    """
-    if secret_dict.get("tags") is not None:
-        secret_dict["tags_dict"] = boto3_tag_list_to_ansible_dict(secret_dict["tags"])
-    secret_dict.pop("response_metadata", None)
-    return secret_dict
+    return desired_arn is None or desired_arn != current_arn
 
 
-def wait_for_secret_condition(secrets_mgr, secret_name, check_fn, timeout, delay=2):
-    """Poll until a secret's state matches an expected condition (e.g. after a replication or tag change).
+def _client(module, service: str = "secretsmanager", region: Optional[str] = None) -> Any:
+    try:
+        if region:
+            return module.client(service, region=region)
+        return module.client(service)
+    except (BotoCoreError, ClientError) as e:
+        module.fail_json_aws(e, msg="Failed to connect to AWS.")
 
-    Args:
-        secrets_mgr: SecretsManagerInterface instance
-        secret_name: name of secret to check
-        check_fn: function taking secret dict, returns True when condition met
-        timeout: maximum number of seconds to wait
-        delay: seconds between polls (default: 2)
 
-    Returns: final secret dict when condition is met, or None if timeout exceeded
+def _format_secret(secret: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    if not secret:
+        return {}
+    result = camel_dict_to_snake_dict(secret)
+    result.pop("response_metadata", None)
+    if secret.get("Tags") is not None:
+        result["tags_dict"] = boto3_tag_list_to_ansible_dict(secret["Tags"])
+    return result
+
+
+def _desired_secret_value(params: Dict[str, Any]) -> Tuple[str, Optional[str]]:
+    value_key = "SecretBinary" if params.get("secret_type") == "binary" else "SecretString"
+    return value_key, params.get("secret") or params.get("json_secret")
+
+
+def _replica_to_boto(replica: Dict[str, Any]) -> Dict[str, str]:
+    boto_replica = {"Region": replica["region"]}
+    if replica.get("kms_key_id"):
+        boto_replica["KmsKeyId"] = replica["kms_key_id"]
+    return boto_replica
+
+
+def _create_params(params: Dict[str, Any]) -> Dict[str, Any]:
+    create_params = {}
+    if params.get("description"):
+        create_params["Description"] = params["description"]
+    if params.get("kms_key_id"):
+        create_params["KmsKeyId"] = params["kms_key_id"]
+    if params.get("replica"):
+        create_params["AddReplicaRegions"] = [_replica_to_boto(replica) for replica in params["replica"]]
+    if params.get("tags"):
+        create_params["Tags"] = ansible_dict_to_boto3_tag_list(params["tags"])
+    value_key, value = _desired_secret_value(params)
+    if value is not None:
+        create_params[value_key] = value
+    return create_params
+
+
+def _secret_params_to_update(
+    params: Dict[str, Any],
+    current: Dict[str, Any],
+    current_value: Optional[Dict[str, Any]],
+    kms_key_needs_update: bool = False,
+) -> Dict[str, Any]:
+    """UpdateSecret parameters for the fields that differ. Unset options are not managed."""
+    if not params.get("overwrite"):
+        return {}
+
+    params_to_update = {}
+    description = params.get("description")
+    if description is not None and description != current.get("Description", ""):
+        params_to_update["Description"] = description
+
+    if kms_key_needs_update:
+        params_to_update["KmsKeyId"] = params["kms_key_id"]
+
+    value_key, value = _desired_secret_value(params)
+    if value is not None:
+        desired_value = to_bytes(value) if value_key == "SecretBinary" else value
+        if desired_value != (current_value or {}).get(value_key):
+            params_to_update[value_key] = value
+
+    return params_to_update
+
+
+def _rotation_needs_update(params: Dict[str, Any], current: Dict[str, Any]) -> bool:
+    lambda_arn = params.get("rotation_lambda")
+    if not lambda_arn:
+        return bool(current.get("RotationEnabled"))
+    if not current.get("RotationEnabled"):
+        return True
+    if current.get("RotationLambdaARN") != lambda_arn:
+        return True
+    return current.get("RotationRules", {}).get("AutomaticallyAfterDays") != params.get("rotation_interval")
+
+
+def _rotation_visible(params: Dict[str, Any], secret: Dict[str, Any]) -> bool:
+    """Whether describe_secret shows the rotation state the options ask for."""
+    lambda_arn = params.get("rotation_lambda")
+    if not lambda_arn:
+        return not secret.get("RotationEnabled")
+    return bool(secret.get("RotationEnabled")) and secret.get("RotationLambdaARN") == lambda_arn
+
+
+def _apply_rotation(client, params: Dict[str, Any], current: Optional[Dict[str, Any]] = None) -> None:
+    lambda_arn = params.get("rotation_lambda")
+    if not lambda_arn:
+        cancel_rotate_secret(client, params["name"])
+        return
+    rotation_rules = {"AutomaticallyAfterDays": params.get("rotation_interval")}
+    # Enabling rotation or changing the function rotates straight away; a schedule change alone doesn't.
+    schedule_only = bool(current and current.get("RotationEnabled") and current.get("RotationLambdaARN") == lambda_arn)
+    rotate_secret(client, params["name"], lambda_arn, rotation_rules, rotate_immediately=not schedule_only)
+
+
+def _resource_policy_action(desired: Optional[str], current: Optional[str]) -> Optional[str]:
+    """Returns "put", "delete" or None."""
+    if desired is None:
+        return "delete" if current else None
+    if not current:
+        return "put"
+    if compare_policies(json.loads(current), json.loads(desired)):
+        return "put"
+    return None
+
+
+def _tags_to_update(params: Dict[str, Any], current: Dict[str, Any]) -> Tuple[Dict[str, str], List[str]]:
+    if params.get("tags") is None:
+        return {}, []
+    current_tags = boto3_tag_list_to_ansible_dict(current.get("Tags", []))
+    return compare_aws_tags(current_tags, params["tags"], params.get("purge_tags"))
+
+
+def _expected_tags(current: Dict[str, Any], tags_to_add: Dict[str, str], tags_to_remove: List[str]) -> Dict[str, str]:
+    expected_tags = boto3_tag_list_to_ansible_dict(current.get("Tags", []))
+    expected_tags.update(tags_to_add)
+    for tag_key in tags_to_remove:
+        expected_tags.pop(tag_key, None)
+    # Round-trip through the boto3 format so the values match what describe_secret returns.
+    return boto3_tag_list_to_ansible_dict(ansible_dict_to_boto3_tag_list(expected_tags))
+
+
+def _replica_regions_to_update(
+    desired: Optional[List[Dict[str, Any]]], current: Dict[str, Any]
+) -> Tuple[List[Dict[str, str]], List[str]]:
+    if desired is None:
+        return [], []
+    current_regions = {replica["Region"] for replica in current.get("ReplicationStatus", [])}
+    desired_regions = {replica["region"] for replica in desired}
+    regions_to_add = [_replica_to_boto(replica) for replica in desired if replica["region"] not in current_regions]
+    regions_to_remove = sorted(current_regions - desired_regions)
+    return regions_to_add, regions_to_remove
+
+
+def _replicas_visible(desired: Optional[List[Dict[str, Any]]], secret: Dict[str, Any]) -> bool:
+    """Whether describe_secret shows exactly the replica regions asked for (always true when not managed)."""
+    if desired is None:
+        return True
+    current_regions = {replica.get("Region") for replica in secret.get("ReplicationStatus", [])}
+    return current_regions == {replica["region"] for replica in desired}
+
+
+def _wait_for_secret(
+    client, secret_id: str, check: Callable[[Dict[str, Any]], bool], timeout: int
+) -> Optional[Dict[str, Any]]:
+    """Polls describe_secret until check() passes, and returns the response that passed it.
+
+    A polling loop instead of a waiter: Secrets Manager reads are eventually consistent and can flip
+    between old and new data after a write, so the module must return the very response that showed
+    the change. A waiter can't hand that response back, and a follow-up describe can be stale.
     """
     deadline = time.time() + timeout
     while True:
-        secret = secrets_mgr.get_secret(secret_name)
-        if check_fn(secret):
+        secret = describe_secret(client, secret_id)
+        if secret is not None and check(secret):
             return secret
         if time.time() >= deadline:
             return None
-        time.sleep(delay)
+        time.sleep(_POLL_DELAY)
 
 
-def handle_replication_action(module, secrets_mgr, current_secret):
-    """Handle replica lifecycle operations (promote or remove).
+def _is_replica_in_region(current: Dict[str, Any], region: str) -> bool:
+    return any(replica.get("Region") == region for replica in current.get("ReplicationStatus", []))
 
-    Args:
-        module: AnsibleAWSModule instance
-        secrets_mgr: SecretsManagerInterface instance
-        current_secret: current secret state from AWS
 
-    Returns: dict with 'changed' and 'result' keys
-    """
-    action = module.params.get("replication_action")
-    secret_name = module.params.get("name")
+def _wait_for_replicas_removed(client, module, regions: List[str]) -> Dict[str, Any]:
     wait_timeout = module.params.get("wait_timeout")
-
-    if action == "promote_replica":
-        target_region = module.params.get("target_region")
-
-        # Idempotency check: verify replica exists in target region
-        if not is_replica_in_region(current_secret, target_region):
-            return {
-                "changed": False,
-                "result": camel_dict_to_snake_dict(current_secret),
-                "msg": f"No replica exists in region {target_region}",
-            }
-
-        # Promote the replica
-        secrets_mgr.promote_replica(secret_name, target_region)
-
-        # Wait for AWS to propagate the change
-        updated_secret = wait_for_secret_condition(
-            secrets_mgr, secret_name, lambda s: not is_replica_in_region(s, target_region), wait_timeout
+    updated = _wait_for_secret(
+        client,
+        module.params["name"],
+        lambda secret: not any(_is_replica_in_region(secret, region) for region in regions),
+        wait_timeout,
+    )
+    if updated is None:
+        module.fail_json(
+            msg=f"Timeout waiting for replica removal in {', '.join(regions)} to propagate after {wait_timeout} seconds"
         )
-        if not updated_secret:
-            module.fail_json(
-                msg=f"Timeout waiting for replica promotion in {target_region} to propagate after {wait_timeout} seconds"
-            )
+    return updated
 
-        return {"changed": True, "result": camel_dict_to_snake_dict(updated_secret)}
 
-    elif action == "remove_regions":
-        regions_to_remove = module.params.get("remove_replica_regions")
+def _is_primary_secret(current: Dict[str, Any]) -> bool:
+    """describe_secret returns PrimaryRegion for both primaries and replicas; on a replica it differs
+    from the region in the secret's own ARN."""
+    primary_region = current.get("PrimaryRegion")
+    if not primary_region:
+        return True
+    arn = parse_aws_arn(current.get("ARN") or "") or {}
+    return arn.get("region") == primary_region
 
-        # Idempotency check: filter to only regions that have replicas
-        current_replica_regions = {
-            r.get("Region") for r in current_secret.get("ReplicationStatus", []) if r.get("Region")
-        }
-        regions_needing_removal = [r for r in regions_to_remove if r in current_replica_regions]
 
-        if not regions_needing_removal:
-            return {
-                "changed": False,
-                "result": camel_dict_to_snake_dict(current_secret),
-                "msg": "No replicas exist in the specified regions",
-            }
+def _create(client, module) -> Dict[str, Any]:
+    params = module.params
+    if module.check_mode:
+        return dict(changed=True, msg="Check mode: would have created secret.", secret={})
 
-        # Remove replication from specified regions
-        secrets_mgr.remove_replication(secret_name, regions_needing_removal)
+    name = params["name"]
+    create_secret(client, name, **_create_params(params))
+    if params.get("resource_policy"):
+        put_resource_policy(client, name, params["resource_policy"])
+    if params.get("rotation_lambda"):
+        _apply_rotation(client, params)
 
-        # Wait for AWS to propagate the change
-        updated_secret = wait_for_secret_condition(
-            secrets_mgr,
-            secret_name,
-            lambda s: all(not is_replica_in_region(s, r) for r in regions_needing_removal),
-            wait_timeout,
+    # describe_secret may not see the new secret, its rotation or its replicas straight away.
+    wait_timeout = params.get("wait_timeout")
+    created = _wait_for_secret(
+        client,
+        name,
+        lambda secret: _rotation_visible(params, secret) and _replicas_visible(params.get("replica"), secret),
+        wait_timeout,
+    )
+    if created is None:
+        module.fail_json(msg=f"Timeout waiting for the new secret to become visible after {wait_timeout} seconds")
+    return dict(changed=True, msg="Secret created.", secret=_format_secret(created))
+
+
+def _update(client, module, current: Dict[str, Any]) -> Dict[str, Any]:
+    params = module.params
+    name = params["name"]
+    changes = []
+
+    restored = False
+    if current.get("DeletedDate"):
+        # The value and the resource policy of a secret scheduled for deletion can't be read.
+        if module.check_mode:
+            return dict(changed=True, msg="Check mode: would have restored secret.", secret=_format_secret(current))
+        restore_secret(client, name)
+        restored = True
+        changes.append("restored")
+        wait_timeout = params.get("wait_timeout")
+        current = _wait_for_secret(client, name, lambda secret: not secret.get("DeletedDate"), wait_timeout)
+        if current is None:
+            module.fail_json(msg=f"Timeout waiting for secret restore to propagate after {wait_timeout} seconds")
+
+    read_value = get_restored_secret_value if restored else get_secret_value
+    read_policy = get_restored_resource_policy if restored else get_resource_policy
+
+    value_key, value = _desired_secret_value(params)
+    current_value = None
+    if params.get("overwrite") and value is not None:
+        current_value = read_value(client, name)
+
+    kms_key_needs_update = params.get("overwrite") and _kms_key_needs_update(
+        module, params.get("kms_key_id"), current.get("KmsKeyId")
+    )
+    secret_params_to_update = _secret_params_to_update(params, current, current_value, kms_key_needs_update)
+    rotation_needs_update = _rotation_needs_update(params, current)
+    policy_action = _resource_policy_action(params.get("resource_policy"), read_policy(client, name))
+    tags_to_add, tags_to_remove = _tags_to_update(params, current)
+    regions_to_add, regions_to_remove = _replica_regions_to_update(params.get("replica"), current)
+
+    if "Description" in secret_params_to_update:
+        changes.append("description")
+    if "KmsKeyId" in secret_params_to_update:
+        changes.append("KMS key")
+    if value_key in secret_params_to_update:
+        changes.append("value")
+    if rotation_needs_update:
+        changes.append("rotation")
+    if policy_action:
+        changes.append("resource policy")
+    if tags_to_add or tags_to_remove:
+        changes.append("tags")
+    if regions_to_add or regions_to_remove:
+        changes.append("replicas")
+
+    if not changes:
+        return dict(changed=False, msg="Secret already matches the desired state.", secret=_format_secret(current))
+    if module.check_mode:
+        return dict(
+            changed=True,
+            msg=f"Check mode: would have updated secret ({', '.join(changes)}).",
+            secret=_format_secret(current),
         )
-        if not updated_secret:
-            module.fail_json(msg=f"Timeout waiting for region removal to propagate after {wait_timeout} seconds")
 
-        return {"changed": True, "result": camel_dict_to_snake_dict(updated_secret)}
+    if secret_params_to_update:
+        update_secret(client, name, **secret_params_to_update)
+    if rotation_needs_update:
+        _apply_rotation(client, params, current)
+    if policy_action == "put":
+        put_resource_policy(client, name, params["resource_policy"])
+    elif policy_action == "delete":
+        delete_resource_policy(client, name)
+    if tags_to_add:
+        tag_secret(client, name, tags_to_add)
+    if tags_to_remove:
+        untag_secret(client, name, tags_to_remove)
+    if regions_to_add:
+        replicate_secret_to_regions(client, name, regions_to_add)
+    if regions_to_remove:
+        remove_regions_from_replication(client, name, regions_to_remove)
+
+    # Secrets Manager is eventually consistent: wait for the changes to show in describe_secret.
+    wait_timeout = params.get("wait_timeout")
+    expected_description = secret_params_to_update.get("Description")
+    expected_kms_key_id = secret_params_to_update.get("KmsKeyId")
+    expected_tags = _expected_tags(current, tags_to_add, tags_to_remove) if tags_to_add or tags_to_remove else None
+
+    replicas_changed = bool(regions_to_add or regions_to_remove)
+    if (
+        expected_description is None
+        and expected_kms_key_id is None
+        and expected_tags is None
+        and not rotation_needs_update
+        and not replicas_changed
+        and not restored
+    ):
+        updated = describe_secret(client, name)
+    else:
+
+        def _changes_visible(secret: Dict[str, Any]) -> bool:
+            if restored and secret.get("DeletedDate"):
+                return False
+            if expected_description is not None and secret.get("Description", "") != expected_description:
+                return False
+            if expected_kms_key_id is not None and not _same_kms_key(expected_kms_key_id, secret.get("KmsKeyId")):
+                return False
+            if expected_tags is not None and boto3_tag_list_to_ansible_dict(secret.get("Tags", [])) != expected_tags:
+                return False
+            if rotation_needs_update and not _rotation_visible(params, secret):
+                return False
+            if replicas_changed and not _replicas_visible(params.get("replica"), secret):
+                return False
+            return True
+
+        updated = _wait_for_secret(client, name, _changes_visible, wait_timeout)
+        if updated is None:
+            module.fail_json(msg=f"Timeout waiting for secret updates to propagate after {wait_timeout} seconds")
+
+    return dict(changed=True, msg=f"Secret updated ({', '.join(changes)}).", secret=_format_secret(updated))
 
 
-def main():
+def _ensure_present(client, module, current: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    if current is None:
+        return _create(client, module)
+    return _update(client, module, current)
+
+
+def _ensure_absent(client, module, current: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    name = module.params["name"]
+    recovery_window = module.params.get("recovery_window")
+
+    if current is None:
+        return dict(changed=False, msg="Secret does not exist.", secret={})
+    if current.get("DeletedDate") and recovery_window != 0:
+        return dict(changed=False, msg="Secret is already scheduled for deletion.", secret=_format_secret(current))
+    if module.check_mode:
+        return dict(changed=True, msg="Check mode: would have deleted secret.", secret=_format_secret(current))
+
+    response = delete_secret(client, name, recovery_window)
+    if not response:
+        return dict(changed=False, msg="Secret does not exist.", secret={})
+    if recovery_window == 0:
+        wait_for_secret_deleted(client, name, module.params.get("wait_timeout"))
+        return dict(changed=True, msg="Secret deleted.", secret={})
+
+    scheduled = dict(current, DeletedDate=response.get("DeletionDate"))
+    return dict(
+        changed=True,
+        msg=f"Secret scheduled for deletion in {recovery_window} days.",
+        secret=_format_secret(scheduled),
+    )
+
+
+def _promote_replica(client, module, current: Dict[str, Any]) -> Dict[str, Any]:
+    name = module.params["name"]
+    region = module.params["target_region"]
+
+    if not _is_replica_in_region(current, region):
+        return dict(changed=False, msg=f"No replica exists in region {region}.", secret=_format_secret(current))
+    if module.check_mode:
+        return dict(
+            changed=True,
+            msg=f"Check mode: would have promoted the replica in region {region}.",
+            secret=_format_secret(current),
+        )
+
+    stop_replication_to_replica(_client(module, region=region), name)
+    updated = _wait_for_replicas_removed(client, module, [region])
+    return dict(
+        changed=True,
+        msg=f"Promoted the replica in region {region} to a standalone secret.",
+        secret=_format_secret(updated),
+    )
+
+
+def _remove_replica_regions(client, module, current: Dict[str, Any]) -> Dict[str, Any]:
+    name = module.params["name"]
+    current_regions = {replica.get("Region") for replica in current.get("ReplicationStatus", [])}
+    regions_to_remove = [region for region in module.params["remove_replica_regions"] if region in current_regions]
+
+    if not regions_to_remove:
+        return dict(changed=False, msg="No replicas exist in the specified regions.", secret=_format_secret(current))
+    if module.check_mode:
+        return dict(
+            changed=True,
+            msg=f"Check mode: would have removed replication to {', '.join(regions_to_remove)}.",
+            secret=_format_secret(current),
+        )
+
+    remove_regions_from_replication(client, name, regions_to_remove)
+    updated = _wait_for_replicas_removed(client, module, regions_to_remove)
+    return dict(
+        changed=True,
+        msg=f"Removed replication to {', '.join(regions_to_remove)}.",
+        secret=_format_secret(updated),
+    )
+
+
+def _ensure_replication_action(client, module, current: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    name = module.params["name"]
+    if current is None:
+        module.fail_json(
+            msg=f"Secret '{name}' does not exist. Replication actions can only be performed on existing secrets."
+        )
+    if not _is_primary_secret(current):
+        module.fail_json(
+            msg="Replication actions must be performed from the primary region. "
+            f"This secret is a replica with primary in region {current.get('PrimaryRegion')}."
+        )
+    if module.params["replication_action"] == "promote_replica":
+        return _promote_replica(client, module, current)
+    return _remove_replica_regions(client, module, current)
+
+
+def _validate_params(module) -> None:
+    params = module.params
+    replication_action = params.get("replication_action")
+
+    if params.get("state") == "absent" and replication_action:
+        module.fail_json(
+            msg="state=absent and replication_action are mutually exclusive. "
+            "Use replication_action to manage replicas, or state=absent to delete the secret."
+        )
+    if params.get("target_region") is not None and replication_action != "promote_replica":
+        module.fail_json(msg="target_region can only be used with replication_action=promote_replica")
+    if params.get("remove_replica_regions") is not None and replication_action != "remove_regions":
+        module.fail_json(msg="remove_replica_regions can only be used with replication_action=remove_regions")
+
+    resource_policy = params.get("resource_policy")
+    if params.get("state") == "present" and resource_policy is not None:
+        try:
+            json.loads(resource_policy)
+        except (TypeError, ValueError) as e:
+            module.fail_json(msg=f"Failed to parse resource policy as JSON: {e}")
+
+
+def main() -> None:
     replica_args = dict(
         region=dict(type="str", required=True),
         kms_key_id=dict(type="str", required=False),
     )
+    argument_spec = dict(
+        name=dict(required=True),
+        state=dict(choices=["present", "absent"], default="present"),
+        overwrite=dict(type="bool", default=True),
+        description=dict(type="str"),
+        replica=dict(type="list", elements="dict", options=replica_args),
+        kms_key_id=dict(),
+        secret_type=dict(choices=["binary", "string"], default="string"),
+        secret=dict(default="", no_log=True),
+        json_secret=dict(type="json", no_log=True),
+        resource_policy=dict(type="json", default=None),
+        tags=dict(type="dict", default=None, aliases=["resource_tags"]),
+        purge_tags=dict(type="bool", default=True),
+        rotation_lambda=dict(),
+        rotation_interval=dict(type="int", default=30),
+        recovery_window=dict(type="int", default=30),
+        replication_action=dict(type="str", choices=["promote_replica", "remove_regions"]),
+        target_region=dict(type="str"),
+        remove_replica_regions=dict(type="list", elements="str"),
+        wait_timeout=dict(type="int", default=60),
+    )
 
     module = AnsibleAWSModule(
-        argument_spec={
-            "name": dict(required=True),
-            "state": dict(choices=["present", "absent"], default="present"),
-            "overwrite": dict(type="bool", default=True),
-            "description": dict(default=""),
-            "replica": dict(type="list", elements="dict", options=replica_args),
-            "kms_key_id": dict(),
-            "secret_type": dict(choices=["binary", "string"], default="string"),
-            "secret": dict(default="", no_log=True),
-            "json_secret": dict(type="json", no_log=True),
-            "resource_policy": dict(type="json", default=None),
-            "tags": dict(type="dict", default=None, aliases=["resource_tags"]),
-            "purge_tags": dict(type="bool", default=True),
-            "rotation_lambda": dict(),
-            "rotation_interval": dict(type="int", default=30),
-            "recovery_window": dict(type="int", default=30),
-            "replication_action": dict(type="str", choices=["promote_replica", "remove_regions"]),
-            "target_region": dict(type="str"),
-            "remove_replica_regions": dict(type="list", elements="str"),
-            "wait_timeout": dict(type="int", default=60),
-        },
+        argument_spec=argument_spec,
         mutually_exclusive=[["secret", "json_secret"], ["replica", "replication_action"]],
         required_if=[
             ("replication_action", "promote_replica", ["target_region"]),
@@ -814,179 +990,21 @@ def main():
         ],
         supports_check_mode=True,
     )
+    _validate_params(module)
 
-    changed = False
-    state = module.params.get("state")
-    replication_action = module.params.get("replication_action")
-    target_region = module.params.get("target_region")
-    remove_replica_regions = module.params.get("remove_replica_regions")
-    wait_timeout = module.params.get("wait_timeout")
-
-    # Validate parameter combinations
-    if state == "absent" and replication_action:
-        module.fail_json(
-            msg="state=absent and replication_action are mutually exclusive. "
-            "Use replication_action to manage replicas, or state=absent to delete the secret."
-        )
-
-    if target_region is not None and replication_action != "promote_replica":
-        module.fail_json(msg="target_region can only be used with replication_action=promote_replica")
-
-    if remove_replica_regions is not None and replication_action != "remove_regions":
-        module.fail_json(msg="remove_replica_regions can only be used with replication_action=remove_regions")
-
-    secrets_mgr = SecretsManagerInterface(module)
-    recovery_window = module.params.get("recovery_window")
-    secret = Secret(
-        module.params.get("name"),
-        module.params.get("secret_type"),
-        module.params.get("secret") or module.params.get("json_secret"),
-        description=module.params.get("description"),
-        replica_regions=module.params.get("replica"),
-        kms_key_id=module.params.get("kms_key_id"),
-        resource_policy=module.params.get("resource_policy"),
-        tags=module.params.get("tags"),
-        lambda_arn=module.params.get("rotation_lambda"),
-        rotation_interval=module.params.get("rotation_interval"),
-    )
-    purge_tags = module.params.get("purge_tags")
-
-    current_secret = secrets_mgr.get_secret(secret.name)
-
-    # Handle replica lifecycle operations
-    if replication_action:
-        if current_secret is None:
-            module.fail_json(
-                msg=f"Secret '{secret.name}' does not exist. "
-                "Replication actions can only be performed on existing secrets."
-            )
-
-        # Replication actions must be performed from the primary region
-        if not is_primary_secret(current_secret):
-            module.fail_json(
-                msg=f"Replication actions must be performed from the primary region. "
-                f"This secret is a replica with primary in region {current_secret.get('PrimaryRegion')}."
-            )
-
-        action_result = handle_replication_action(module, secrets_mgr, current_secret)
-        result = prepare_result_dict(action_result["result"])
-        exit_args = {"changed": action_result["changed"], "secret": result}
-        if "msg" in action_result:
-            exit_args["msg"] = action_result["msg"]
-        module.exit_json(**exit_args)
-
-    if state == "absent":
-        if current_secret:
-            if not current_secret.get("DeletedDate"):
-                result = camel_dict_to_snake_dict(
-                    secrets_mgr.delete_secret(secret.name, recovery_window=recovery_window)
-                )
-                changed = True
-            elif current_secret.get("DeletedDate") and recovery_window == 0:
-                result = camel_dict_to_snake_dict(
-                    secrets_mgr.delete_secret(secret.name, recovery_window=recovery_window)
-                )
-                changed = True
-            else:
-                result = "secret already scheduled for deletion"
+    try:
+        client = _client(module)
+        current = describe_secret(client, module.params["name"])
+        if module.params.get("replication_action"):
+            result = _ensure_replication_action(client, module, current)
+        elif module.params.get("state") == "absent":
+            result = _ensure_absent(client, module, current)
         else:
-            result = "secret does not exist"
-    if state == "present":
-        secret_updated = False
-        tags_updated = False
-        expected_tags = {}
-        if current_secret is None:
-            result = secrets_mgr.create_secret(secret)
-            if secret.resource_policy and result.get("ARN"):
-                result = secrets_mgr.put_resource_policy(secret)
-            changed = True
-        else:
-            # current_secret exists; decide what to do with it
-            if current_secret.get("DeletedDate"):
-                secrets_mgr.restore_secret(secret.name)
-                changed = True
-            if not secrets_mgr.secrets_match(secret, current_secret):
-                overwrite = module.params.get("overwrite")
-                if overwrite:
-                    result = secrets_mgr.update_secret(secret)
-                    changed = True
-                    secret_updated = True
-            if not rotation_match(secret, current_secret):
-                result = secrets_mgr.update_rotation(secret)
-                changed = True
+            result = _ensure_present(client, module, current)
+    except AnsibleAWSError as e:
+        module.fail_json_aws_error(e)
 
-            current_resource_policy_response = secrets_mgr.get_resource_policy(secret.name)
-            current_resource_policy = current_resource_policy_response.get("ResourcePolicy")
-            if compare_policies(secret.resource_policy, current_resource_policy):
-                if secret.resource_policy is None and current_resource_policy:
-                    result = secrets_mgr.delete_resource_policy(secret.name)
-                else:
-                    result = secrets_mgr.put_resource_policy(secret)
-                changed = True
-            if module.params.get("tags") is not None:
-                current_tags = boto3_tag_list_to_ansible_dict(current_secret.get("Tags", []))
-                tags_to_add, tags_to_remove = compare_aws_tags(current_tags, secret.tags, purge_tags)
-                if tags_to_add:
-                    changed = True
-                    if not module.check_mode:
-                        secrets_mgr.tag_secret(secret.name, ansible_dict_to_boto3_tag_list(tags_to_add))
-                        tags_updated = True
-                if tags_to_remove:
-                    changed = True
-                    if not module.check_mode:
-                        secrets_mgr.untag_secret(secret.name, tags_to_remove)
-                        tags_updated = True
-
-                # Calculate final expected tag state after add/remove operations
-                if tags_updated:
-                    expected_tags = current_tags.copy()
-                    expected_tags.update(tags_to_add)
-                    for tag_key in tags_to_remove:
-                        expected_tags.pop(tag_key, None)
-                    # Normalize through boto conversion to match format of fetched tags
-                    expected_tags = boto3_tag_list_to_ansible_dict(ansible_dict_to_boto3_tag_list(expected_tags))
-
-            regions_to_set_replication, regions_to_remove_replication = compare_regions(secret, current_secret)
-            if regions_to_set_replication:
-                secrets_mgr.replicate_secret(secret.name, regions_to_set_replication)
-                changed = True
-            if regions_to_remove_replication:
-                secrets_mgr.remove_replication(secret.name, regions_to_remove_replication)
-                changed = True
-
-        # AWS Secrets Manager is eventually consistent: a description or tag set that
-        # was just written may not be reflected by the immediately following
-        # describe_secret call. Wait for both to propagate before fetching the secret.
-        # Only wait on the description when a non-empty one was explicitly set, otherwise
-        # updating a secret without a description (leaving an existing one unchanged) would
-        # wait for a change that never comes.
-        wait_for_description = secret_updated and bool(secret.description)
-
-        if wait_for_description or tags_updated:
-
-            def _updates_propagated(current):
-                if current is None:
-                    return False
-                if wait_for_description and current.get("Description", "") != secret.description:
-                    return False
-                if tags_updated and boto3_tag_list_to_ansible_dict(current.get("Tags", [])) != expected_tags:
-                    return False
-                return True
-
-            updated_secret = wait_for_secret_condition(
-                secrets_mgr,
-                secret.name,
-                _updates_propagated,
-                wait_timeout,
-            )
-            if not updated_secret:
-                module.fail_json(msg=f"Timeout waiting for secret updates to propagate after {wait_timeout} seconds")
-        else:
-            updated_secret = secrets_mgr.get_secret(secret.name)
-
-        result = prepare_result_dict(camel_dict_to_snake_dict(updated_secret))
-
-    module.exit_json(changed=changed, secret=result)
+    module.exit_json(**result)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,24 @@
+---
+- name: Integration tests for secretsmanager_secret kms_key_id
+  module_defaults:
+    group/aws:
+      access_key: "{{ aws_access_key }}"
+      secret_key: "{{ aws_secret_key }}"
+      session_token: "{{ security_token | default(omit) }}"
+      region: "{{ aws_region }}"
+  collections:
+    - amazon.aws
+  # kms.yml removes its secrets and the KMS key in its own always section.
+  block:
+  - set_fact:
+      # As a lookup plugin we won't have access to module_defaults.
+      # omit isn't stripped from nested values, so session_token is only added when there is one.
+      connection_args: "{{ _base_args | combine({'session_token': security_token} if security_token is defined else {}) }}"
+    vars:
+      _base_args:
+        region: "{{ aws_region }}"
+        access_key: "{{ aws_access_key }}"
+        secret_key: "{{ aws_secret_key }}"
+    no_log: True
+
+  - include_tasks: 'kms.yml'

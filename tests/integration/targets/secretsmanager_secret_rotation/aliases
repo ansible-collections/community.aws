@@ -1,0 +1,5 @@
+time=10m
+
+cloud/aws
+
+secretsmanager_secret

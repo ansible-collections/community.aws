@@ -1,0 +1,169 @@
+---
+# ============================================================
+# Replica lifecycle management with replication_action
+# ============================================================
+- name: Create secret with two replicas
+  secretsmanager_secret:
+    name: "{{ lifecycle_secret_name }}"
+    secret: "{{ super_secret_string }}"
+    replica:
+      - region: "{{ lifecycle_promote_region }}"
+      - region: "{{ lifecycle_remove_region }}"
+  register: result
+
+- name: Assert that the secret is created with its replicas
+  assert:
+    that:
+      - result is changed
+      - result.secret.replication_status | length == 2
+
+# ============================================================
+# Error path: replication actions must target the primary Region
+# ============================================================
+- name: Run a replication action against a replica Region
+  secretsmanager_secret:
+    name: "{{ lifecycle_secret_name }}"
+    region: "{{ lifecycle_promote_region }}"
+    replication_action: remove_regions
+    remove_replica_regions:
+      - "{{ lifecycle_remove_region }}"
+  register: result
+  ignore_errors: true
+  # Until the replica exists, the secret isn't found in that Region at all
+  until: result.msg is search('primary region')
+  retries: 12
+  delay: 5
+
+- name: Assert that the action is refused
+  assert:
+    that:
+      - result is failed
+      - result.msg is search('Replication actions must be performed from the primary region')
+
+# ============================================================
+# remove_regions
+# ============================================================
+- name: Remove replication from one Region (CHECK_MODE)
+  secretsmanager_secret:
+    name: "{{ lifecycle_secret_name }}"
+    replication_action: remove_regions
+    remove_replica_regions:
+      - "{{ lifecycle_remove_region }}"
+  register: result
+  check_mode: true
+
+- name: Assert that the Region would be removed
+  assert:
+    that:
+      - result is changed
+      - 'result.msg == "Check mode: would have removed replication to " ~ lifecycle_remove_region ~ "."'
+      - result.secret.replication_status | length == 2
+
+- name: Remove replication from one Region
+  secretsmanager_secret:
+    name: "{{ lifecycle_secret_name }}"
+    replication_action: remove_regions
+    remove_replica_regions:
+      - "{{ lifecycle_remove_region }}"
+  register: result
+
+- name: Assert that the Region is removed
+  assert:
+    that:
+      - result is changed
+      - result.msg == "Removed replication to " ~ lifecycle_remove_region ~ "."
+      - result.secret.replication_status | map(attribute='region') | list == [lifecycle_promote_region]
+
+- name: Remove replication from one Region - idempotency (CHECK_MODE)
+  secretsmanager_secret:
+    name: "{{ lifecycle_secret_name }}"
+    replication_action: remove_regions
+    remove_replica_regions:
+      - "{{ lifecycle_remove_region }}"
+  register: result
+  check_mode: true
+
+- name: Assert that nothing would change
+  assert:
+    that:
+      - result is not changed
+
+- name: Remove replication from one Region - idempotency
+  secretsmanager_secret:
+    name: "{{ lifecycle_secret_name }}"
+    replication_action: remove_regions
+    remove_replica_regions:
+      - "{{ lifecycle_remove_region }}"
+  register: result
+
+- name: Assert that nothing changed
+  assert:
+    that:
+      - result is not changed
+      - result.msg == "No replicas exist in the specified regions."
+
+# ============================================================
+# promote_replica
+# ============================================================
+- name: Promote the replica to a standalone secret (CHECK_MODE)
+  secretsmanager_secret:
+    name: "{{ lifecycle_secret_name }}"
+    replication_action: promote_replica
+    target_region: "{{ lifecycle_promote_region }}"
+  register: result
+  check_mode: true
+
+- name: Assert that the replica would be promoted
+  assert:
+    that:
+      - result is changed
+      - 'result.msg == "Check mode: would have promoted the replica in region " ~ lifecycle_promote_region ~ "."'
+
+- name: Promote the replica to a standalone secret
+  secretsmanager_secret:
+    name: "{{ lifecycle_secret_name }}"
+    replication_action: promote_replica
+    target_region: "{{ lifecycle_promote_region }}"
+  register: result
+
+- name: Assert that the replica is promoted
+  assert:
+    that:
+      - result is changed
+      - result.msg == "Promoted the replica in region " ~ lifecycle_promote_region ~ " to a standalone secret."
+      - result.secret.replication_status | default([]) | length == 0
+
+- name: Promote the replica to a standalone secret - idempotency (CHECK_MODE)
+  secretsmanager_secret:
+    name: "{{ lifecycle_secret_name }}"
+    replication_action: promote_replica
+    target_region: "{{ lifecycle_promote_region }}"
+  register: result
+  check_mode: true
+
+- name: Assert that nothing would change
+  assert:
+    that:
+      - result is not changed
+
+- name: Promote the replica to a standalone secret - idempotency
+  secretsmanager_secret:
+    name: "{{ lifecycle_secret_name }}"
+    replication_action: promote_replica
+    target_region: "{{ lifecycle_promote_region }}"
+  register: result
+
+- name: Assert that nothing changed
+  assert:
+    that:
+      - result is not changed
+      - result.msg == "No replica exists in region " ~ lifecycle_promote_region ~ "."
+
+- name: Read the promoted secret in its own Region
+  set_fact:
+    promoted_value: "{{ lookup('amazon.aws.secretsmanager_secret', lifecycle_secret_name, region=lifecycle_promote_region, **connection_args) }}"
+
+- name: Assert that the promoted secret keeps the value
+  assert:
+    that:
+      - promoted_value == super_secret_string
