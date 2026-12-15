@@ -1,0 +1,19 @@
+---
+# The secret is created in aws_region (expected us-east-1) and replicated to the Regions below.
+super_secret_string: 'Test12345'
+secret_name: "ansible-test-{{ tiny_prefix }}-secrets-manager-mr"
+lifecycle_secret_name: "{{ secret_name }}-lifecycle"
+
+# Three or more replicas used to toggle on every run:
+# https://github.com/ansible-collections/community.aws/issues/1789
+secret_replicas:
+  - region: us-east-2
+  - region: us-west-1
+  - region: us-west-2
+    kms_key_id: alias/aws/secretsmanager
+# Replaces us-west-1 in the modify scenario
+secret_other_replica_region: eu-west-1
+
+# replication_action scenarios
+lifecycle_promote_region: us-west-2
+lifecycle_remove_region: eu-west-1

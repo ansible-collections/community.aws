@@ -1,0 +1,323 @@
+---
+- name: Integration tests for deleting and restoring secretsmanager_secret
+  module_defaults:
+    group/aws:
+      access_key: "{{ aws_access_key }}"
+      secret_key: "{{ aws_secret_key }}"
+      session_token: "{{ security_token | default(omit) }}"
+      region: "{{ aws_region }}"
+  collections:
+    - amazon.aws
+  block:
+  - set_fact:
+      # As a lookup plugin we won't have access to module_defaults.
+      # omit isn't stripped from nested values, so session_token is only added when there is one.
+      connection_args: "{{ _base_args | combine({'session_token': security_token} if security_token is defined else {}) }}"
+    vars:
+      _base_args:
+        region: "{{ aws_region }}"
+        access_key: "{{ aws_access_key }}"
+        secret_key: "{{ aws_secret_key }}"
+    no_log: True
+
+  - name: create the secret under test
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      description: 'this is a change to this secret'
+      state: present
+      secret_type: 'string'
+      json_secret:
+        my_key: '{{ super_secret_string }}'
+    register: result
+
+  - name: save the ARN for later comparison
+    set_fact:
+      secret_arn: '{{ result.secret.arn }}'
+
+  - name: create secret 2
+    secretsmanager_secret:
+      name: "{{ secret_name }}-2"
+      state: present
+      secret_type: 'string'
+      secret: "{{ super_secret_string }}"
+
+  # ============================================================
+  # Removal testing
+  # ============================================================
+
+  - name: remove secret (CHECK_MODE)
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      state: absent
+      recovery_window: 7
+    register: result
+    check_mode: true
+
+  - name: assert secret would be deleted
+    assert:
+      that:
+        - result is changed
+        - 'result.msg == "Check mode: would have deleted secret."'
+        - result.secret.arn == secret_arn
+
+  - name: remove secret
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      state: absent
+      recovery_window: 7
+    register: result
+
+  - name: assert secret is scheduled for deletion
+    assert:
+      that:
+        - result is changed
+        - result.msg == "Secret scheduled for deletion in 7 days."
+        - result.secret.arn == secret_arn
+        - result.secret.deleted_date is defined
+
+  - name: remove secret - idempotency (CHECK_MODE)
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      state: absent
+      recovery_window: 7
+    register: result
+    check_mode: true
+
+  - name: assert no change
+    assert:
+      that:
+        - result is not changed
+
+  - name: remove secret - idempotency
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      state: absent
+      recovery_window: 7
+    register: result
+
+  - name: assert no change happened
+    assert:
+      that:
+        - result is not changed
+        - result.msg == "Secret is already scheduled for deletion."
+        - result.secret.deleted_date is defined
+
+  # ============================================================
+  # Restore testing
+  # ============================================================
+
+  - name: restore secret scheduled for deletion (CHECK_MODE)
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      state: present
+      secret_type: 'string'
+      json_secret:
+        my_key: '{{ super_secret_string }}'
+    register: result
+    check_mode: true
+
+  - name: assert secret would be restored
+    assert:
+      that:
+        - result is changed
+        - 'result.msg == "Check mode: would have restored secret."'
+
+  - name: restore secret scheduled for deletion
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      state: present
+      secret_type: 'string'
+      json_secret:
+        my_key: '{{ super_secret_string }}'
+    register: result
+
+  - name: assert secret is restored
+    assert:
+      that:
+        - result is changed
+        - result.msg == "Secret updated (restored)."
+        - result.secret.arn == secret_arn
+        - result.secret.deleted_date is not defined
+
+  - name: restore secret - idempotency
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      state: present
+      secret_type: 'string'
+      json_secret:
+        my_key: '{{ super_secret_string }}'
+    register: result
+
+  - name: assert no change
+    assert:
+      that:
+        - result is not changed
+
+  - name: read the stored value of the restored secret
+    set_fact:
+      stored_value: "{{ lookup('amazon.aws.secretsmanager_secret', secret_name, **connection_args) }}"
+    no_log: true
+    register: restored_lookup
+    until: restored_lookup is not failed
+    retries: 12
+    delay: 5
+
+  - name: assert the restored secret kept its value
+    assert:
+      that:
+        - "(stored_value | from_json) == {'my_key': super_secret_string}"
+
+  # ============================================================
+  # Forced deletion testing
+  # ============================================================
+
+  - name: immediate secret removal (CHECK_MODE)
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      state: absent
+      recovery_window: 0
+    register: result
+    check_mode: true
+
+  - name: assert secret would be deleted
+    assert:
+      that:
+        - result is changed
+        - 'result.msg == "Check mode: would have deleted secret."'
+
+  - name: immediate secret removal
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      state: absent
+      recovery_window: 0
+    register: result
+
+  - name: assert secret is deleted
+    assert:
+      that:
+        - result is changed
+        - result.msg == "Secret deleted."
+        - result.secret == {}
+
+  - name: immediate secret removal - idempotency (CHECK_MODE)
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      state: absent
+      recovery_window: 0
+    register: result
+    check_mode: true
+
+  - name: assert no change
+    assert:
+      that:
+        - result is not changed
+        - result.msg == "Secret does not exist."
+
+  - name: immediate secret removal - idempotency
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      state: absent
+      recovery_window: 0
+    register: result
+
+  - name: assert no change happened
+    assert:
+      that:
+        - result is not changed
+        - result.msg == "Secret does not exist."
+        - result.secret == {}
+
+  - name: schedule secret 2 for deletion
+    secretsmanager_secret:
+      name: "{{ secret_name }}-2"
+      state: absent
+      recovery_window: 7
+    register: result
+
+  - name: assert secret 2 is scheduled for deletion
+    assert:
+      that:
+        - result is changed
+        - result.secret.deleted_date is defined
+
+  - name: force delete secret 2, already scheduled for deletion (CHECK_MODE)
+    secretsmanager_secret:
+      name: "{{ secret_name }}-2"
+      state: absent
+      recovery_window: 0
+    register: result
+    check_mode: true
+
+  - name: assert it would be deleted
+    assert:
+      that:
+        - result is changed
+        - 'result.msg == "Check mode: would have deleted secret."'
+
+  - name: force delete secret 2, already scheduled for deletion
+    secretsmanager_secret:
+      name: "{{ secret_name }}-2"
+      state: absent
+      recovery_window: 0
+    register: result
+
+  - name: assert it is deleted
+    assert:
+      that:
+        - result is changed
+        - result.msg == "Secret deleted."
+        - result.secret == {}
+
+  - name: force delete secret 2 - idempotency
+    secretsmanager_secret:
+      name: "{{ secret_name }}-2"
+      state: absent
+      recovery_window: 0
+    register: result
+
+  - name: assert no change
+    assert:
+      that:
+        - result is not changed
+        - result.msg == "Secret does not exist."
+
+  - name: remove a secret that never existed (CHECK_MODE)
+    secretsmanager_secret:
+      name: "{{ secret_name }}-never-created"
+      state: absent
+    register: result
+    check_mode: true
+
+  - name: assert no change
+    assert:
+      that:
+        - result is not changed
+        - result.secret == {}
+
+  - name: remove a secret that never existed
+    secretsmanager_secret:
+      name: "{{ secret_name }}-never-created"
+      state: absent
+    register: result
+
+  - name: assert no change
+    assert:
+      that:
+        - result is not changed
+        - result.msg == "Secret does not exist."
+        - result.secret == {}
+
+  always:
+  - name: remove secret
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      state: absent
+      recovery_window: 0
+    ignore_errors: yes
+
+  - name: remove secret 2
+    secretsmanager_secret:
+      name: "{{ secret_name }}-2"
+      state: absent
+      recovery_window: 0
+    ignore_errors: yes

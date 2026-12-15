@@ -1,0 +1,210 @@
+---
+- name: Integration tests for secretsmanager_secret resource policies
+  module_defaults:
+    group/aws:
+      access_key: "{{ aws_access_key }}"
+      secret_key: "{{ aws_secret_key }}"
+      session_token: "{{ security_token | default(omit) }}"
+      region: "{{ aws_region }}"
+  collections:
+    - amazon.aws
+  block:
+  - name: retrieve caller facts
+    aws_caller_info:
+    register: caller_info
+
+  - name: create the secret under test
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      description: 'this is a change to this secret'
+      state: present
+      secret_type: 'string'
+      secret: "{{ super_secret_string }}"
+    register: result
+
+  - name: save the ARN for later comparison
+    set_fact:
+      secret_arn: '{{ result.secret.arn }}'
+
+  ###############################################################
+  # Resource policy
+  ###############################################################
+
+  - name: add resource policy to secret (CHECK_MODE)
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      description: 'this is a change to this secret'
+      state: present
+      secret_type: 'string'
+      secret: "{{ super_secret_string }}"
+      resource_policy: "{{ lookup('template', 'secret-policy.j2', convert_data=False) | string }}"
+    register: result
+    check_mode: true
+
+  - name: assert would be changed
+    assert:
+      that:
+        - result is changed
+        - 'result.msg == "Check mode: would have updated secret (resource policy)."'
+
+  - name: add resource policy to secret
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      description: 'this is a change to this secret'
+      state: present
+      secret_type: 'string'
+      secret: "{{ super_secret_string }}"
+      resource_policy: "{{ lookup('template', 'secret-policy.j2', convert_data=False) | string }}"
+    register: result
+
+  - name: assert correct keys are returned
+    assert:
+      that:
+        - result.changed
+        - result.msg == "Secret updated (resource policy)."
+
+  - name: add resource policy to secret - idempotency (CHECK_MODE)
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      description: 'this is a change to this secret'
+      state: present
+      secret_type: 'string'
+      secret: "{{ super_secret_string }}"
+      resource_policy: "{{ lookup('template', 'secret-policy.j2', convert_data=False) | string }}"
+    register: result
+    check_mode: true
+
+  - name: assert not changed
+    assert:
+      that:
+        - result is not changed
+
+  - name: add resource policy to secret - idempotency
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      description: 'this is a change to this secret'
+      state: present
+      secret_type: 'string'
+      secret: "{{ super_secret_string }}"
+      resource_policy: "{{ lookup('template', 'secret-policy.j2', convert_data=False) | string }}"
+    register: result
+
+  - name: assert not changed
+    assert:
+      that:
+        - result is not changed
+
+  - name: change resource policy (CHECK_MODE)
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      description: 'this is a change to this secret'
+      state: present
+      secret_type: 'string'
+      secret: "{{ super_secret_string }}"
+      resource_policy: "{{ lookup('template', 'secret-policy-2.j2', convert_data=False) | string }}"
+    register: result
+    check_mode: true
+
+  - name: assert would be changed
+    assert:
+      that:
+        - result is changed
+        - 'result.msg == "Check mode: would have updated secret (resource policy)."'
+
+  - name: change resource policy
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      description: 'this is a change to this secret'
+      state: present
+      secret_type: 'string'
+      secret: "{{ super_secret_string }}"
+      resource_policy: "{{ lookup('template', 'secret-policy-2.j2', convert_data=False) | string }}"
+    register: result
+
+  - name: assert changed
+    assert:
+      that:
+        - result is changed
+        - result.msg == "Secret updated (resource policy)."
+
+  - name: change resource policy - idempotency (CHECK_MODE)
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      description: 'this is a change to this secret'
+      state: present
+      secret_type: 'string'
+      secret: "{{ super_secret_string }}"
+      resource_policy: "{{ lookup('template', 'secret-policy-2.j2', convert_data=False) | string }}"
+    register: result
+    check_mode: true
+
+  - name: assert not changed
+    assert:
+      that:
+        - result is not changed
+
+  - name: change resource policy - idempotency
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      description: 'this is a change to this secret'
+      state: present
+      secret_type: 'string'
+      secret: "{{ super_secret_string }}"
+      resource_policy: "{{ lookup('template', 'secret-policy-2.j2', convert_data=False) | string }}"
+    register: result
+
+  - name: assert not changed
+    assert:
+      that:
+        - result is not changed
+
+  - name: remove existing resource policy from secret (CHECK_MODE)
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      description: 'this is a change to this secret'
+      state: present
+      secret_type: 'string'
+      secret: "{{ super_secret_string }}"
+    register: result
+    check_mode: true
+
+  - name: assert would be changed
+    assert:
+      that:
+        - result is changed
+
+  - name: remove existing resource policy from secret
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      description: 'this is a change to this secret'
+      state: present
+      secret_type: 'string'
+      secret: "{{ super_secret_string }}"
+    register: result
+
+  - name: assert correct keys are returned
+    assert:
+      that:
+        - result.changed
+
+  - name: remove resource policy from secret (idempotency)
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      description: 'this is a change to this secret'
+      state: present
+      secret_type: 'string'
+      secret: "{{ super_secret_string }}"
+    register: result
+
+  - name: assert no change happened
+    assert:
+      that:
+        - not result.changed
+
+  always:
+  - name: remove secret
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      state: absent
+      recovery_window: 0
+    ignore_errors: yes

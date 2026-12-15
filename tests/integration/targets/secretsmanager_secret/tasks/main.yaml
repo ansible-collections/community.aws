@@ -8,12 +8,7 @@
   collections:
     - amazon.aws
 
+  # Other scenarios live in their own targets: secretsmanager_secret_tags, _resource_policy, _delete,
+  # _kms, _rotation, and _multiregion (multi-Region, run locally only).
   block:
   - include_tasks: 'basic.yml'
-  # Permissions missing
-  #- include_tasks: 'rotation.yml'
-  # Multi-Region CI not supported (yet)
-  #- include_tasks: 'replication.yml'
-  # Replica lifecycle management tests - disabled (CI doesn't support multi-region)
-  # Run manually before releases with appropriate AWS credentials
-  #- include_tasks: 'replication_lifecycle.yml'

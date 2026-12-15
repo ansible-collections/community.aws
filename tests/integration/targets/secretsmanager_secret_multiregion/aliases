@@ -1,0 +1,8 @@
+# Multi region not supported in the CI AWS account
+
+disabled
+time=15m
+
+cloud/aws
+
+secretsmanager_secret

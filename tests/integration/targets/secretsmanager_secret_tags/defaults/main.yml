@@ -1,0 +1,3 @@
+---
+super_secret_string: 'Test12345'
+secret_name: "ansible-test-{{ tiny_prefix }}-secrets-manager-tags"

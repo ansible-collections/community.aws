@@ -1,0 +1,190 @@
+---
+# ============================================================
+# Replication through the replica option
+# ============================================================
+- name: Create secret with three replicas (CHECK_MODE)
+  secretsmanager_secret:
+    name: "{{ secret_name }}"
+    secret: "{{ super_secret_string }}"
+    replica: "{{ secret_replicas }}"
+  register: result
+  check_mode: true
+
+- name: Assert that the secret would be created
+  assert:
+    that:
+      - result is changed
+      - 'result.msg == "Check mode: would have created secret."'
+      - result.secret == {}
+
+- name: Create secret with three replicas
+  secretsmanager_secret:
+    name: "{{ secret_name }}"
+    secret: "{{ super_secret_string }}"
+    replica: "{{ secret_replicas }}"
+  register: result
+
+- name: Assert that the secret is created with its replicas
+  assert:
+    that:
+      - result is changed
+      - result.msg == "Secret created."
+      - result.secret.replication_status | map(attribute='region') | sort == secret_replicas | map(attribute='region') | sort
+      - (result.secret.replication_status | selectattr('region', 'equalto', 'us-west-2') | first).kms_key_id == 'alias/aws/secretsmanager'
+
+# https://github.com/ansible-collections/community.aws/issues/1789 toggled on the second and third runs
+- name: Create secret with three replicas - idempotency (CHECK_MODE)
+  secretsmanager_secret:
+    name: "{{ secret_name }}"
+    secret: "{{ super_secret_string }}"
+    replica: "{{ secret_replicas }}"
+  register: result
+  check_mode: true
+
+- name: Assert that nothing would change
+  assert:
+    that:
+      - result is not changed
+
+- name: Create secret with three replicas - idempotency
+  secretsmanager_secret:
+    name: "{{ secret_name }}"
+    secret: "{{ super_secret_string }}"
+    replica: "{{ secret_replicas }}"
+  register: result
+
+- name: Assert that nothing changed
+  assert:
+    that:
+      - result is not changed
+      - result.msg == "Secret already matches the desired state."
+      - result.secret.replication_status | length == 3
+
+- name: Create secret with three replicas - idempotency, second run
+  secretsmanager_secret:
+    name: "{{ secret_name }}"
+    secret: "{{ super_secret_string }}"
+    replica: "{{ secret_replicas }}"
+  register: result
+
+- name: Assert that nothing changed
+  assert:
+    that:
+      - result is not changed
+      - result.secret.replication_status | length == 3
+
+- name: Read the secret in a replica Region
+  set_fact:
+    replica_value: "{{ lookup('amazon.aws.secretsmanager_secret', secret_name, region=secret_replicas[0].region, **connection_args) }}"
+  register: replica_lookup
+  # The replica takes a moment to sync
+  until: replica_lookup is not failed
+  retries: 12
+  delay: 5
+
+- name: Assert that the replica holds the secret value
+  assert:
+    that:
+      - replica_value == super_secret_string
+
+# ============================================================
+# Change the replica Regions
+# ============================================================
+- name: Replace a replica Region (CHECK_MODE)
+  secretsmanager_secret:
+    name: "{{ secret_name }}"
+    secret: "{{ super_secret_string }}"
+    replica: "{{ secret_replicas[:1] + [{'region': secret_other_replica_region}] + secret_replicas[2:] }}"
+  register: result
+  check_mode: true
+
+- name: Assert that the replicas would change
+  assert:
+    that:
+      - result is changed
+      - 'result.msg == "Check mode: would have updated secret (replicas)."'
+      - result.secret.replication_status | length == 3
+
+- name: Replace a replica Region
+  secretsmanager_secret:
+    name: "{{ secret_name }}"
+    secret: "{{ super_secret_string }}"
+    replica: "{{ secret_replicas[:1] + [{'region': secret_other_replica_region}] + secret_replicas[2:] }}"
+  register: result
+
+- name: Assert that the replicas changed
+  assert:
+    that:
+      - result is changed
+      - result.msg == "Secret updated (replicas)."
+      - secret_other_replica_region in (result.secret.replication_status | map(attribute='region'))
+      - secret_replicas[1].region not in (result.secret.replication_status | map(attribute='region'))
+      - result.secret.replication_status | length == 3
+
+- name: Replace a replica Region - idempotency
+  secretsmanager_secret:
+    name: "{{ secret_name }}"
+    secret: "{{ super_secret_string }}"
+    replica: "{{ secret_replicas[:1] + [{'region': secret_other_replica_region}] + secret_replicas[2:] }}"
+  register: result
+
+- name: Assert that nothing changed
+  assert:
+    that:
+      - result is not changed
+
+# ============================================================
+# Remove all replicas
+# ============================================================
+- name: Remove all replicas (CHECK_MODE)
+  secretsmanager_secret:
+    name: "{{ secret_name }}"
+    secret: "{{ super_secret_string }}"
+    replica: []
+  register: result
+  check_mode: true
+
+- name: Assert that the replicas would be removed
+  assert:
+    that:
+      - result is changed
+      - 'result.msg == "Check mode: would have updated secret (replicas)."'
+
+- name: Remove all replicas
+  secretsmanager_secret:
+    name: "{{ secret_name }}"
+    secret: "{{ super_secret_string }}"
+    replica: []
+  register: result
+
+- name: Assert that the replicas are removed
+  assert:
+    that:
+      - result is changed
+      - result.msg == "Secret updated (replicas)."
+      - result.secret.replication_status | default([]) | length == 0
+
+- name: Remove all replicas - idempotency (CHECK_MODE)
+  secretsmanager_secret:
+    name: "{{ secret_name }}"
+    secret: "{{ super_secret_string }}"
+    replica: []
+  register: result
+  check_mode: true
+
+- name: Assert that nothing would change
+  assert:
+    that:
+      - result is not changed
+
+- name: Remove all replicas - idempotency
+  secretsmanager_secret:
+    name: "{{ secret_name }}"
+    secret: "{{ super_secret_string }}"
+    replica: []
+  register: result
+
+- name: Assert that nothing changed
+  assert:
+    that:
+      - result is not changed

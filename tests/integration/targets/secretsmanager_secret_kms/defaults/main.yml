@@ -1,0 +1,4 @@
+---
+super_secret_string: 'Test12345'
+secret_name: "ansible-test-{{ tiny_prefix }}-secrets-manager-kms"
+kms_alias: "ansible-test-{{ tiny_prefix }}-secrets-manager"

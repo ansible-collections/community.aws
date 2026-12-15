@@ -1,8 +1,5 @@
 ---
-############################################################
-# This Integration test is currently very minimal
-# It would be good if someone would update the tests to run through the standard 4-step checks for
-# all of the module parameters
+# Each scenario runs the standard 4-step checks:
 #
 # 1) Set Value (Check mode)
 #     - changed is True
@@ -13,48 +10,24 @@
 # 3) Set same Value (Check mode)
 #     - changed is False
 #     - object *NOT* updated
-#     - Tests idemoptency
+#     - Tests idempotency
 # 4) Set same Value
 #     - changed is False
 #     - object *NOT* updated
-#     - Tests idemoptency
+#     - Tests idempotency
 
 - set_fact:
-    # As a lookup plugin we won't have access to module_defaults
-    connection_args:
+    # As a lookup plugin we won't have access to module_defaults.
+    # omit isn't stripped from nested values, so session_token is only added when there is one.
+    connection_args: "{{ _base_args | combine({'session_token': security_token} if security_token is defined else {}) }}"
+  vars:
+    _base_args:
       region: "{{ aws_region }}"
       access_key: "{{ aws_access_key }}"
       secret_key: "{{ aws_secret_key }}"
-      session_token: "{{ security_token | default(omit) }}"
   no_log: True
 
-- vars:
-    first_tags:
-      'Key with Spaces': Value with spaces
-      CamelCaseKey: CamelCaseValue
-      pascalCaseKey: pascalCaseValue
-      snake_case_key: snake_case_value
-    second_tags:
-      'New Key with Spaces': Value with spaces
-      NewCamelCaseKey: CamelCaseValue
-      newPascalCaseKey: pascalCaseValue
-      new_snake_case_key: snake_case_value
-    third_tags:
-      'Key with Spaces': Value with spaces
-      CamelCaseKey: CamelCaseValue
-      pascalCaseKey: pascalCaseValue
-      snake_case_key: snake_case_value
-      'New Key with Spaces': Updated Value with spaces
-    final_tags:
-      'Key with Spaces': Value with spaces
-      CamelCaseKey: CamelCaseValue
-      pascalCaseKey: pascalCaseValue
-      snake_case_key: snake_case_value
-      'New Key with Spaces': Updated Value with spaces
-      NewCamelCaseKey: CamelCaseValue
-      newPascalCaseKey: pascalCaseValue
-      new_snake_case_key: snake_case_value
-  block:
+- block:
   # ============================================================
   #   Preparation
   # ============================================================
@@ -72,6 +45,22 @@
   # ============================================================
   # Creation testing
   # ============================================================
+  - name: add secret to AWS Secrets Manager (CHECK_MODE)
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      state: present
+      secret_type: 'string'
+      secret: "{{ super_secret_string }}"
+    register: result
+    check_mode: true
+
+  - name: assert secret would be created
+    assert:
+      that:
+        - result is changed
+        - 'result.msg == "Check mode: would have created secret."'
+        - result.secret == {}
+
   - name: add secret to AWS Secrets Manager
     secretsmanager_secret:
       name: "{{ secret_name }}"
@@ -84,6 +73,7 @@
     assert:
       that:
         - result.changed
+        - result.msg == "Secret created."
         - '"arn" in result.secret'
         # - '"last_accessed_date" in result.secret'
         - '"last_changed_date" in result.secret'
@@ -99,6 +89,31 @@
     set_fact:
       secret_arn: '{{ result.secret.arn }}'
 
+  - name: read the stored value
+    set_fact:
+      stored_value: "{{ lookup('amazon.aws.secretsmanager_secret', secret_name, **connection_args) }}"
+    no_log: true
+
+  - name: assert the stored value is the secret
+    assert:
+      that:
+        - stored_value == super_secret_string
+
+  - name: no changes to secret (CHECK_MODE)
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      state: present
+      secret_type: 'string'
+      secret: "{{ super_secret_string }}"
+    register: result
+    check_mode: true
+
+  - name: assert not changed
+    assert:
+      that:
+        - result is not changed
+        - result.secret.arn == secret_arn
+
   - name: no changes to secret
     secretsmanager_secret:
       name: "{{ secret_name }}"
@@ -111,6 +126,7 @@
     assert:
       that:
         - not result.changed
+        - result.msg == "Secret already matches the desired state."
         - '"arn" in result.secret'
         - '"created_date" in result.secret'
         - '"last_accessed_date" in result.secret'
@@ -120,6 +136,23 @@
         - result.secret.arn == secret_arn
         - result.secret.name == secret_name
         - result.secret.version_ids_to_stages | length == 1
+
+  - name: Set secret description (CHECK_MODE)
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      description: 'this is a change to this secret'
+      state: present
+      secret_type: 'string'
+      secret: "{{ super_secret_string }}"
+    register: result
+    check_mode: true
+
+  - name: assert description would be set
+    assert:
+      that:
+        - result is changed
+        - 'result.msg == "Check mode: would have updated secret (description)."'
+        - '"description" not in result.secret'
 
   - name: Set secret description
     secretsmanager_secret:
@@ -144,482 +177,128 @@
         - result.secret.description == "this is a change to this secret"
         - result.secret.arn == secret_arn
         - result.secret.name == secret_name
-        - result.secret.version_ids_to_stages | length == 2
+        - result.secret.version_ids_to_stages | length == 1
+        - result.msg == "Secret updated (description)."
 
-  ###############################################################
-  # Tagging
-  ###############################################################
-
-  - name: Set tags (CHECK_MODE)
+  - name: Set secret description - idempotency (CHECK_MODE)
     secretsmanager_secret:
       name: "{{ secret_name }}"
       description: 'this is a change to this secret'
       state: present
       secret_type: 'string'
       secret: "{{ super_secret_string }}"
-      tags: "{{ first_tags }}"
-    register: result
-    check_mode: True
-
-  - name: assert changed
-    assert:
-      that:
-        - result is changed
-
-  - name: Set tags
-    secretsmanager_secret:
-      name: "{{ secret_name }}"
-      description: 'this is a change to this secret'
-      state: present
-      secret_type: 'string'
-      secret: "{{ super_secret_string }}"
-      tags: "{{ first_tags }}"
-    register: result
-
-  - name: assert correct keys are returned
-    assert:
-      that:
-        - result is changed
-        - '"arn" in result.secret'
-        - '"created_date" in result.secret'
-        - '"description" in result.secret'
-        - '"last_accessed_date" in result.secret'
-        - '"last_changed_date" in result.secret'
-        - '"name" in result.secret'
-        - '"tags" in result.secret'
-        - '"tags_dict" in result.secret'
-        - '"version_ids_to_stages" in result.secret'
-        - result.secret.description == "this is a change to this secret"
-        - result.secret.arn == secret_arn
-        - result.secret.name == secret_name
-        - result.secret.tags | length == 4
-        - result.secret.tags_dict == first_tags
-        - result.secret.version_ids_to_stages | length == 2
-
-  - name: Set tags - idempotency (CHECK_MODE)
-    secretsmanager_secret:
-      name: "{{ secret_name }}"
-      description: 'this is a change to this secret'
-      state: present
-      secret_type: 'string'
-      secret: "{{ super_secret_string }}"
-      tags: "{{ first_tags }}"
-    register: result
-    check_mode: True
-
-  - name: assert changed
-    assert:
-      that:
-        - result is not changed
-
-  - name: Set tags - idempotency
-    secretsmanager_secret:
-      name: "{{ secret_name }}"
-      description: 'this is a change to this secret'
-      state: present
-      secret_type: 'string'
-      secret: "{{ super_secret_string }}"
-      tags: "{{ first_tags }}"
-    register: result
-
-  - name: assert correct keys are returned
-    assert:
-      that:
-        - result is not changed
-        - '"arn" in result.secret'
-        - '"created_date" in result.secret'
-        - '"description" in result.secret'
-        - '"last_accessed_date" in result.secret'
-        - '"last_changed_date" in result.secret'
-        - '"name" in result.secret'
-        - '"tags" in result.secret'
-        - '"tags_dict" in result.secret'
-        - '"version_ids_to_stages" in result.secret'
-        - result.secret.description == "this is a change to this secret"
-        - result.secret.arn == secret_arn
-        - result.secret.name == secret_name
-        - result.secret.tags | length == 4
-        - result.secret.tags_dict == first_tags
-        - result.secret.version_ids_to_stages | length == 2
-
-  ###
-
-  - name: Update tags with purge (CHECK_MODE)
-    secretsmanager_secret:
-      name: "{{ secret_name }}"
-      description: 'this is a change to this secret'
-      state: present
-      secret_type: 'string'
-      secret: "{{ super_secret_string }}"
-      tags: "{{ second_tags }}"
-    register: result
-    check_mode: True
-
-  - name: assert changed
-    assert:
-      that:
-        - result is changed
-
-  - name: Update tags with purge
-    secretsmanager_secret:
-      name: "{{ secret_name }}"
-      description: 'this is a change to this secret'
-      state: present
-      secret_type: 'string'
-      secret: "{{ super_secret_string }}"
-      tags: "{{ second_tags }}"
-    register: result
-
-  - name: assert correct keys are returned
-    assert:
-      that:
-        - result is changed
-        - '"arn" in result.secret'
-        - '"created_date" in result.secret'
-        - '"description" in result.secret'
-        - '"last_accessed_date" in result.secret'
-        - '"last_changed_date" in result.secret'
-        - '"name" in result.secret'
-        - '"tags" in result.secret'
-        - '"tags_dict" in result.secret'
-        - '"version_ids_to_stages" in result.secret'
-        - result.secret.description == "this is a change to this secret"
-        - result.secret.arn == secret_arn
-        - result.secret.name == secret_name
-        - result.secret.tags | length == 4
-        - result.secret.tags_dict == second_tags
-        - result.secret.version_ids_to_stages | length == 2
-
-  - name: Update tags with purge - idempotency (CHECK_MODE)
-    secretsmanager_secret:
-      name: "{{ secret_name }}"
-      description: 'this is a change to this secret'
-      state: present
-      secret_type: 'string'
-      secret: "{{ super_secret_string }}"
-      tags: "{{ second_tags }}"
-    register: result
-    check_mode: True
-
-  - name: assert changed
-    assert:
-      that:
-        - result is not changed
-
-  - name: Update tags with purge - idempotency
-    secretsmanager_secret:
-      name: "{{ secret_name }}"
-      description: 'this is a change to this secret'
-      state: present
-      secret_type: 'string'
-      secret: "{{ super_secret_string }}"
-      tags: "{{ second_tags }}"
-    register: result
-
-  - name: assert correct keys are returned
-    assert:
-      that:
-        - result is not changed
-        - '"arn" in result.secret'
-        - '"created_date" in result.secret'
-        - '"description" in result.secret'
-        - '"last_accessed_date" in result.secret'
-        - '"last_changed_date" in result.secret'
-        - '"name" in result.secret'
-        - '"tags" in result.secret'
-        - '"tags_dict" in result.secret'
-        - '"version_ids_to_stages" in result.secret'
-        - result.secret.description == "this is a change to this secret"
-        - result.secret.arn == secret_arn
-        - result.secret.name == secret_name
-        - result.secret.tags | length == 4
-        - result.secret.tags_dict == second_tags
-        - result.secret.version_ids_to_stages | length == 2
-
-  ###
-
-  - name: Update tags without purge (CHECK_MODE)
-    secretsmanager_secret:
-      name: "{{ secret_name }}"
-      description: 'this is a change to this secret'
-      state: present
-      secret_type: 'string'
-      secret: "{{ super_secret_string }}"
-      tags: "{{ third_tags }}"
-      purge_tags: false
-    register: result
-    check_mode: True
-
-  - name: assert changed
-    assert:
-      that:
-        - result is changed
-
-  - name: Update tags without purge
-    secretsmanager_secret:
-      name: "{{ secret_name }}"
-      description: 'this is a change to this secret'
-      state: present
-      secret_type: 'string'
-      secret: "{{ super_secret_string }}"
-      tags: "{{ third_tags }}"
-      purge_tags: false
-    register: result
-
-  - name: assert correct keys are returned
-    assert:
-      that:
-        - result is changed
-        - '"arn" in result.secret'
-        - '"created_date" in result.secret'
-        - '"description" in result.secret'
-        - '"last_accessed_date" in result.secret'
-        - '"last_changed_date" in result.secret'
-        - '"name" in result.secret'
-        - '"tags" in result.secret'
-        - '"tags_dict" in result.secret'
-        - '"version_ids_to_stages" in result.secret'
-        - result.secret.description == "this is a change to this secret"
-        - result.secret.arn == secret_arn
-        - result.secret.name == secret_name
-        - result.secret.tags | length == 8
-        - result.secret.tags_dict == final_tags
-        - result.secret.version_ids_to_stages | length == 2
-
-  - name: Update tags without purge - idempotency (CHECK_MODE)
-    secretsmanager_secret:
-      name: "{{ secret_name }}"
-      description: 'this is a change to this secret'
-      state: present
-      secret_type: 'string'
-      secret: "{{ super_secret_string }}"
-      tags: "{{ third_tags }}"
-      purge_tags: false
-    register: result
-    check_mode: True
-
-  - name: assert changed
-    assert:
-      that:
-        - result is not changed
-
-  - name: Update tags without purge - idempotency
-    secretsmanager_secret:
-      name: "{{ secret_name }}"
-      description: 'this is a change to this secret'
-      state: present
-      secret_type: 'string'
-      secret: "{{ super_secret_string }}"
-      tags: "{{ third_tags }}"
-      purge_tags: false
-    register: result
-
-  - name: assert correct keys are returned
-    assert:
-      that:
-        - result is not changed
-        - '"arn" in result.secret'
-        - '"created_date" in result.secret'
-        - '"description" in result.secret'
-        - '"last_accessed_date" in result.secret'
-        - '"last_changed_date" in result.secret'
-        - '"name" in result.secret'
-        - '"tags" in result.secret'
-        - '"tags_dict" in result.secret'
-        - '"version_ids_to_stages" in result.secret'
-        - result.secret.description == "this is a change to this secret"
-        - result.secret.arn == secret_arn
-        - result.secret.name == secret_name
-        - result.secret.tags | length == 8
-        - result.secret.tags_dict == final_tags
-        - result.secret.version_ids_to_stages | length == 2
-
-  ###
-
-  - name: Tags not set - idempotency (CHECK_MODE)
-    secretsmanager_secret:
-      name: "{{ secret_name }}"
-      description: 'this is a change to this secret'
-      state: present
-      secret_type: 'string'
-      secret: "{{ super_secret_string }}"
-    register: result
-    check_mode: True
-
-  - name: assert changed
-    assert:
-      that:
-        - result is not changed
-
-  - name: Tags not set - idempotency
-    secretsmanager_secret:
-      name: "{{ secret_name }}"
-      description: 'this is a change to this secret'
-      state: present
-      secret_type: 'string'
-      secret: "{{ super_secret_string }}"
-    register: result
-
-  - name: assert correct keys are returned
-    assert:
-      that:
-        - result is not changed
-        - '"arn" in result.secret'
-        - '"created_date" in result.secret'
-        - '"description" in result.secret'
-        - '"last_accessed_date" in result.secret'
-        - '"last_changed_date" in result.secret'
-        - '"name" in result.secret'
-        - '"tags" in result.secret'
-        - '"tags_dict" in result.secret'
-        - '"version_ids_to_stages" in result.secret'
-        - result.secret.description == "this is a change to this secret"
-        - result.secret.arn == secret_arn
-        - result.secret.name == secret_name
-        - result.secret.tags | length == 8
-        - result.secret.tags_dict == final_tags
-        - result.secret.version_ids_to_stages | length == 2
-
-  ###
-
-  - name: remove all tags from secret (CHECK_MODE)
-    secretsmanager_secret:
-      name: "{{ secret_name }}"
-      description: 'this is a change to this secret'
-      state: present
-      secret_type: 'string'
-      secret: "{{ super_secret_string }}"
-      tags: {}
     register: result
     check_mode: true
 
-  - name: assert correct keys are returned
+  - name: assert not changed
     assert:
       that:
-        - result is changed
+        - result is not changed
 
-  - name: remove all tags from secret
+  - name: Set secret description - idempotency
     secretsmanager_secret:
       name: "{{ secret_name }}"
       description: 'this is a change to this secret'
       state: present
       secret_type: 'string'
       secret: "{{ super_secret_string }}"
-      tags: {}
     register: result
 
-  - name: assert correct keys are returned
+  - name: assert not changed
     assert:
       that:
-        - result is changed
-        - '"arn" in result.secret'
-        - '"created_date" in result.secret'
-        - '"description" in result.secret'
-        - '"last_accessed_date" in result.secret'
-        - '"last_changed_date" in result.secret'
-        - '"name" in result.secret'
-        - '"tags" in result.secret'
-        - '"tags_dict" in result.secret'
-        - '"version_ids_to_stages" in result.secret'
+        - result is not changed
         - result.secret.description == "this is a change to this secret"
-        - result.secret.arn == secret_arn
-        - result.secret.name == secret_name
-        - result.secret.tags | length == 0
-        - result.secret.tags_dict | length == 0
-        - result.secret.version_ids_to_stages | length == 2
 
-  - name: remove all tags from secret - idempotency (CHECK_MODE)
+  # An omitted description is not managed (https://github.com/ansible-collections/community.aws/issues/1696)
+  - name: Omit the description (CHECK_MODE)
     secretsmanager_secret:
       name: "{{ secret_name }}"
-      description: 'this is a change to this secret'
       state: present
       secret_type: 'string'
       secret: "{{ super_secret_string }}"
-      tags: {}
     register: result
     check_mode: true
 
-  - name: assert correct keys are returned
+  - name: assert not changed
     assert:
       that:
         - result is not changed
 
-  - name: remove all tags from secret
+  - name: Omit the description
     secretsmanager_secret:
       name: "{{ secret_name }}"
-      description: 'this is a change to this secret'
       state: present
       secret_type: 'string'
       secret: "{{ super_secret_string }}"
-      tags: {}
     register: result
 
-  - name: assert correct keys are returned - idempotency
+  - name: assert not changed and the description is kept
     assert:
       that:
         - result is not changed
-        - '"arn" in result.secret'
-        - '"created_date" in result.secret'
-        - '"description" in result.secret'
-        - '"last_accessed_date" in result.secret'
-        - '"last_changed_date" in result.secret'
-        - '"name" in result.secret'
-        - '"tags" in result.secret'
-        - '"tags_dict" in result.secret'
-        - '"version_ids_to_stages" in result.secret'
         - result.secret.description == "this is a change to this secret"
-        - result.secret.arn == secret_arn
-        - result.secret.name == secret_name
-        - result.secret.tags | length == 0
-        - result.secret.tags_dict | length == 0
-        - result.secret.version_ids_to_stages | length == 2
 
-  ###############################################################
-  # Resource policy
-  ###############################################################
+  - name: Clear the description (CHECK_MODE)
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      description: ''
+      state: present
+      secret_type: 'string'
+      secret: "{{ super_secret_string }}"
+    register: result
+    check_mode: true
 
-  - name: add resource policy to secret
+  - name: assert description would be cleared
+    assert:
+      that:
+        - result is changed
+        - 'result.msg == "Check mode: would have updated secret (description)."'
+
+  - name: Clear the description
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      description: ''
+      state: present
+      secret_type: 'string'
+      secret: "{{ super_secret_string }}"
+    register: result
+
+  - name: assert description is cleared
+    assert:
+      that:
+        - result is changed
+        - result.secret.description | default('') == ''
+
+  - name: Clear the description - idempotency
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      description: ''
+      state: present
+      secret_type: 'string'
+      secret: "{{ super_secret_string }}"
+    register: result
+
+  - name: assert not changed
+    assert:
+      that:
+        - result is not changed
+
+  - name: Set the description back
     secretsmanager_secret:
       name: "{{ secret_name }}"
       description: 'this is a change to this secret'
       state: present
       secret_type: 'string'
       secret: "{{ super_secret_string }}"
-      resource_policy: "{{ lookup('template', 'secret-policy.j2', convert_data=False) | string }}"
     register: result
 
-  - name: assert correct keys are returned
+  - name: assert description is set
     assert:
       that:
-        - result.changed
-
-  - name: remove existing resource policy from secret
-    secretsmanager_secret:
-      name: "{{ secret_name }}"
-      description: 'this is a change to this secret'
-      state: present
-      secret_type: 'string'
-      secret: "{{ super_secret_string }}"
-    register: result
-
-  - name: assert correct keys are returned
-    assert:
-      that:
-        - result.changed
-
-  - name: remove resource policy from secret (idempotency)
-    secretsmanager_secret:
-      name: "{{ secret_name }}"
-      description: 'this is a change to this secret'
-      state: present
-      secret_type: 'string'
-      secret: "{{ super_secret_string }}"
-    register: result
-
-  - name: assert no change happened
-    assert:
-      that:
-        - not result.changed
+        - result is changed
+        - result.secret.description == "this is a change to this secret"
+        - result.secret.version_ids_to_stages | length == 1
 
   # ============================================================
   # Update secret using JSON string
@@ -641,6 +320,16 @@
       that:
         - result.changed
 
+  - name: read the stored value after the check mode run
+    set_fact:
+      stored_value: "{{ lookup('amazon.aws.secretsmanager_secret', secret_name, **connection_args) }}"
+    no_log: true
+
+  - name: assert check mode left the value unchanged
+    assert:
+      that:
+        - stored_value == super_secret_string
+
   - name: Update secret with JSON
     secretsmanager_secret:
       name: "{{ secret_name }}"
@@ -655,6 +344,21 @@
     assert:
       that:
         - result.changed
+
+  - name: read the stored value after the update
+    set_fact:
+      stored_value: "{{ lookup('amazon.aws.secretsmanager_secret', secret_name, **connection_args) }}"
+    no_log: true
+    register: updated_lookup
+    # GetSecretValue is eventually consistent too
+    until: (updated_lookup.ansible_facts.stored_value | from_json).my_key | default('') == super_secret_string
+    retries: 12
+    delay: 5
+
+  - name: assert the value is the JSON document
+    assert:
+      that:
+        - "(stored_value | from_json) == {'my_key': super_secret_string}"
 
   - name: Update secret with JSON - idempotency (CHECK_MODE)
     secretsmanager_secret:
@@ -681,9 +385,124 @@
       json_secret:
         my_key: '{{ super_secret_string }}'
     register: result
-    check_mode: True
 
   - name: assert key is not changed
+    assert:
+      that:
+        - result is not changed
+        - result.secret.version_ids_to_stages | length == 2
+
+  # ============================================================
+  # Binary secret testing
+  # ============================================================
+
+  - name: Create binary secret (CHECK_MODE)
+    secretsmanager_secret:
+      name: "{{ secret_name }}-binary"
+      state: present
+      secret_type: 'binary'
+      secret: "{{ 'binary content here' | b64encode }}"
+    register: result
+    check_mode: true
+
+  - name: assert secret would be created
+    assert:
+      that:
+        - result is changed
+
+  - name: Create binary secret
+    secretsmanager_secret:
+      name: "{{ secret_name }}-binary"
+      state: present
+      secret_type: 'binary'
+      secret: "{{ 'binary content here' | b64encode }}"
+    register: result
+
+  - name: assert secret is created
+    assert:
+      that:
+        - result is changed
+        - result.secret.name == secret_name ~ '-binary'
+
+  - name: Create binary secret - idempotency (CHECK_MODE)
+    secretsmanager_secret:
+      name: "{{ secret_name }}-binary"
+      state: present
+      secret_type: 'binary'
+      secret: "{{ 'binary content here' | b64encode }}"
+    register: result
+    check_mode: true
+
+  - name: assert not changed
+    assert:
+      that:
+        - result is not changed
+
+  - name: Create binary secret - idempotency
+    secretsmanager_secret:
+      name: "{{ secret_name }}-binary"
+      state: present
+      secret_type: 'binary'
+      secret: "{{ 'binary content here' | b64encode }}"
+    register: result
+
+  - name: assert not changed
+    assert:
+      that:
+        - result is not changed
+
+  - name: Update binary secret (CHECK_MODE)
+    secretsmanager_secret:
+      name: "{{ secret_name }}-binary"
+      state: present
+      secret_type: 'binary'
+      secret: "{{ 'updated binary content' | b64encode }}"
+    register: result
+    check_mode: true
+
+  - name: assert would be changed
+    assert:
+      that:
+        - result is changed
+        - 'result.msg == "Check mode: would have updated secret (value)."'
+
+  - name: Update binary secret
+    secretsmanager_secret:
+      name: "{{ secret_name }}-binary"
+      state: present
+      secret_type: 'binary'
+      secret: "{{ 'updated binary content' | b64encode }}"
+    register: result
+
+  - name: assert changed
+    assert:
+      that:
+        - result is changed
+        - result.msg == "Secret updated (value)."
+
+  - name: Update binary secret - idempotency (CHECK_MODE)
+    secretsmanager_secret:
+      name: "{{ secret_name }}-binary"
+      state: present
+      secret_type: 'binary'
+      secret: "{{ 'updated binary content' | b64encode }}"
+    register: result
+    check_mode: true
+
+  - name: assert not changed
+    assert:
+      that:
+        - result is not changed
+
+  - name: Update binary secret - idempotency
+    secretsmanager_secret:
+      name: "{{ secret_name }}-binary"
+      state: present
+      secret_type: 'binary'
+      secret: "{{ 'updated binary content' | b64encode }}"
+    register: result
+
+  - name: assert not changed
     assert:
       that:
         - result is not changed
@@ -721,6 +540,35 @@
       that:
         - result is changed
 
+  - name: Create secret with overwrite = False - idempotency (Check mode)
+    secretsmanager_secret:
+      name: "{{ secret_name }}-2"
+      state: present
+      secret_type: 'string'
+      secret: "{{ super_secret_string }}"
+      overwrite: False
+    register: result
+    check_mode: True
+
+  - name: assert key is not changed
+    assert:
+      that:
+        - result is not changed
+
+  - name: Create secret with overwrite = False - idempotency
+    secretsmanager_secret:
+      name: "{{ secret_name }}-2"
+      state: present
+      secret_type: 'string'
+      secret: "{{ super_secret_string }}"
+      overwrite: False
+    register: result
+
+  - name: assert key is not changed
+    assert:
+      that:
+        - result is not changed
+
   - name: Update secret with overwrite = False (Check mode)
     secretsmanager_secret:
       name: "{{ secret_name }}-2"
@@ -736,7 +584,7 @@
       that:
         - result is not changed
 
-  - name: Create secret with overwrite = False
+  - name: Update secret with overwrite = False
     secretsmanager_secret:
       name: "{{ secret_name }}-2"
       state: present
@@ -750,59 +598,217 @@
       that:
         - result is not changed
 
+  - name: read the stored value of secret 2
+    set_fact:
+      stored_value: "{{ lookup('amazon.aws.secretsmanager_secret', secret_name ~ '-2', **connection_args) }}"
+    no_log: true
+
+  - name: assert the value was not overwritten
+    assert:
+      that:
+        - stored_value == super_secret_string
+
+  - name: Change the description with overwrite = False
+    secretsmanager_secret:
+      name: "{{ secret_name }}-2"
+      state: present
+      description: 'ignored without overwrite'
+      secret_type: 'string'
+      secret: "{{ super_secret_string }}"
+      overwrite: False
+    register: result
+
+  - name: assert the description is not changed
+    assert:
+      that:
+        - result is not changed
+        - '"description" not in result.secret'
+
   # ============================================================
-  # Removal testing
+  # Creation with every option set
   # ============================================================
 
-  - name: remove secret
+  - name: Create secret with description, tags and resource policy (CHECK_MODE)
+    secretsmanager_secret:
+      name: "{{ secret_name }}-full"
+      description: 'created with every option'
+      json_secret:
+        my_key: '{{ super_secret_string }}'
+      resource_policy: "{{ lookup('template', 'secret-policy.j2', convert_data=False) | string }}"
+      tags:
+        CamelCaseKey: CamelCaseValue
+        'Key with Spaces': Value with spaces
+    register: result
+    check_mode: true
+
+  - name: assert the secret would be created
+    assert:
+      that:
+        - result is changed
+        - 'result.msg == "Check mode: would have created secret."'
+        - result.secret == {}
+
+  - name: Create secret with description, tags and resource policy
+    secretsmanager_secret:
+      name: "{{ secret_name }}-full"
+      description: 'created with every option'
+      json_secret:
+        my_key: '{{ super_secret_string }}'
+      resource_policy: "{{ lookup('template', 'secret-policy.j2', convert_data=False) | string }}"
+      tags:
+        CamelCaseKey: CamelCaseValue
+        'Key with Spaces': Value with spaces
+    register: result
+
+  - name: assert the secret is created with every option
+    assert:
+      that:
+        - result is changed
+        - result.msg == "Secret created."
+        - result.secret.description == 'created with every option'
+        - "result.secret.tags_dict == {'CamelCaseKey': 'CamelCaseValue', 'Key with Spaces': 'Value with spaces'}"
+
+  - name: Create secret with description, tags and resource policy - idempotency (CHECK_MODE)
+    secretsmanager_secret:
+      name: "{{ secret_name }}-full"
+      description: 'created with every option'
+      json_secret:
+        my_key: '{{ super_secret_string }}'
+      resource_policy: "{{ lookup('template', 'secret-policy.j2', convert_data=False) | string }}"
+      tags:
+        CamelCaseKey: CamelCaseValue
+        'Key with Spaces': Value with spaces
+    register: result
+    check_mode: true
+
+  - name: assert nothing would change
+    assert:
+      that:
+        - result is not changed
+
+  # Also proves the resource policy was attached at creation: otherwise it would be reported as a change
+  - name: Create secret with description, tags and resource policy - idempotency
+    secretsmanager_secret:
+      name: "{{ secret_name }}-full"
+      description: 'created with every option'
+      json_secret:
+        my_key: '{{ super_secret_string }}'
+      resource_policy: "{{ lookup('template', 'secret-policy.j2', convert_data=False) | string }}"
+      tags:
+        CamelCaseKey: CamelCaseValue
+        'Key with Spaces': Value with spaces
+    register: result
+
+  - name: assert nothing changed
+    assert:
+      that:
+        - result is not changed
+        - result.msg == "Secret already matches the desired state."
+
+  - name: read the stored value of the new secret
+    set_fact:
+      stored_value: "{{ lookup('amazon.aws.secretsmanager_secret', secret_name ~ '-full', **connection_args) }}"
+    no_log: true
+
+  - name: assert the stored value is the JSON document
+    assert:
+      that:
+        - "(stored_value | from_json) == {'my_key': super_secret_string}"
+
+  # ============================================================
+  # Error handling
+  # ============================================================
+
+  - name: Invalid resource policy JSON
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      json_secret:
+        my_key: '{{ super_secret_string }}'
+      resource_policy: '{not json'
+    register: result
+    ignore_errors: true
+
+  - name: assert the invalid policy is rejected
+    assert:
+      that:
+        - result is failed
+        - result.msg is search('Failed to parse resource policy as JSON')
+
+  - name: Both secret and json_secret
+    secretsmanager_secret:
+      name: "{{ secret_name }}"
+      secret: "{{ super_secret_string }}"
+      json_secret:
+        my_key: '{{ super_secret_string }}'
+    register: result
+    ignore_errors: true
+
+  - name: assert the options are mutually exclusive
+    assert:
+      that:
+        - result is failed
+        - result.msg is search('mutually exclusive')
+
+  - name: state=absent with a replication action
     secretsmanager_secret:
       name: "{{ secret_name }}"
       state: absent
-      recovery_window: 7
+      replication_action: promote_replica
+      target_region: us-west-2
     register: result
+    ignore_errors: true
 
-  - name: assert key is deleted
+  - name: assert state=absent and replication_action are refused together
     assert:
       that:
-        - result.changed
+        - result is failed
+        - result.msg is search('state=absent and replication_action are mutually exclusive')
 
-  - name: remove secret (idempotency)
+  - name: target_region without promote_replica
     secretsmanager_secret:
       name: "{{ secret_name }}"
-      state: absent
-      recovery_window: 7
+      json_secret:
+        my_key: '{{ super_secret_string }}'
+      target_region: us-west-2
     register: result
+    ignore_errors: true
 
-  - name: assert no change happened
+  - name: assert target_region is refused
     assert:
       that:
-        - not result.changed
+        - result is failed
+        - result.msg is search('target_region can only be used with replication_action=promote_replica')
 
-  - name: immediate secret removal
+  - name: remove_replica_regions without remove_regions
     secretsmanager_secret:
       name: "{{ secret_name }}"
-      state: absent
-      recovery_window: 0
+      replication_action: promote_replica
+      target_region: us-west-2
+      remove_replica_regions:
+        - us-west-2
     register: result
+    ignore_errors: true
 
-  - name: assert key is deleted
+  - name: assert remove_replica_regions is refused
     assert:
       that:
-        - result.changed
+        - result is failed
+        - result.msg is search('remove_replica_regions can only be used with replication_action=remove_regions')
 
-  # AWS Doesn't expose when the secret will be removed, all we can do is
-  # check that we didn't throw an error
-  - name: immediate secret removal
+  - name: Replication action on a secret that does not exist
     secretsmanager_secret:
-      name: "{{ secret_name }}"
-      state: absent
-      recovery_window: 0
+      name: "{{ secret_name }}-never-created"
+      replication_action: remove_regions
+      remove_replica_regions:
+        - us-west-2
     register: result
+    ignore_errors: true
 
-  - name: assert no change happened
+  - name: assert the missing secret is reported
     assert:
       that:
-        - not result.failed
+        - result is failed
+        - result.msg is search('does not exist')
 
   always:
   - name: remove secret
@@ -815,6 +821,20 @@
   - name: remove secret 2
     secretsmanager_secret:
       name: "{{ secret_name }}-2"
+      state: absent
+      recovery_window: 0
+    ignore_errors: yes
+
+  - name: remove binary secret
+    secretsmanager_secret:
+      name: "{{ secret_name }}-binary"
+      state: absent
+      recovery_window: 0
+    ignore_errors: yes
+
+  - name: remove secret created with every option
+    secretsmanager_secret:
+      name: "{{ secret_name }}-full"
       state: absent
       recovery_window: 0
     ignore_errors: yes

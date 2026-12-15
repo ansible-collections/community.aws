@@ -1,0 +1,66 @@
+---
+# Multi-Region replication is not supported in the CI AWS account; run locally with --allow-disabled
+- name: Integration tests for secretsmanager_secret replication
+  module_defaults:
+    group/aws:
+      access_key: "{{ aws_access_key }}"
+      secret_key: "{{ aws_secret_key }}"
+      session_token: "{{ security_token | default(omit) }}"
+      region: "{{ aws_region }}"
+  collections:
+    - amazon.aws
+  vars:
+    # The lookup plugin doesn't get module_defaults. omit isn't stripped from nested values, so
+    # session_token is only added when there is one.
+    _base_connection_args:
+      access_key: "{{ aws_access_key }}"
+      secret_key: "{{ aws_secret_key }}"
+    connection_args: "{{ _base_connection_args | combine({'session_token': security_token} if security_token is defined else {}) }}"
+  block:
+    - name: Assert that the replica Regions are distinct from the primary Region
+      assert:
+        that:
+          - aws_region not in (secret_replicas | map(attribute='region'))
+          - aws_region != secret_other_replica_region
+          - secret_other_replica_region not in (secret_replicas | map(attribute='region'))
+          - aws_region not in [lifecycle_promote_region, lifecycle_remove_region]
+          - lifecycle_promote_region != lifecycle_remove_region
+
+    - include_tasks: 'replication.yml'
+    - include_tasks: 'replication_lifecycle.yml'
+
+  always:
+    # A primary secret can't be deleted while it still has replicas
+    - name: Remove the replicas of the replicated secret
+      secretsmanager_secret:
+        name: "{{ secret_name }}"
+        replica: []
+      ignore_errors: true
+
+    - name: Remove the replicated secret
+      secretsmanager_secret:
+        name: "{{ secret_name }}"
+        state: absent
+        recovery_window: 0
+      ignore_errors: true
+
+    - name: Remove the replicas of the lifecycle secret
+      secretsmanager_secret:
+        name: "{{ lifecycle_secret_name }}"
+        replica: []
+      ignore_errors: true
+
+    - name: Remove the lifecycle secret
+      secretsmanager_secret:
+        name: "{{ lifecycle_secret_name }}"
+        state: absent
+        recovery_window: 0
+      ignore_errors: true
+
+    - name: Remove the promoted replica (now a standalone secret)
+      secretsmanager_secret:
+        name: "{{ lifecycle_secret_name }}"
+        state: absent
+        recovery_window: 0
+        region: "{{ lifecycle_promote_region }}"
+      ignore_errors: true
