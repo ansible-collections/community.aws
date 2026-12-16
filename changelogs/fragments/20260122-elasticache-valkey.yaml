@@ -1,0 +1,2 @@
+minor_changes:
+  - elasticache_parameter_group - add Valkey and newer cache parameter group families to the documented choices (https://github.com/ansible-collections/community.aws/pull/2386).
