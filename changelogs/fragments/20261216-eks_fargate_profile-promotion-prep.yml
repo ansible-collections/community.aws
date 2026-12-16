@@ -1,0 +1,16 @@
+breaking_changes:
+  - eks_fargate_profile - The module now returns the Fargate profile under the new RV(fargate_profile) key, and a RV(msg) on every run. The profile fields are no longer returned at the top level of the result. RV(fargate_profile) is an empty dictionary when O(state=absent), and in check mode when the profile would have been created.
+minor_changes:
+  - eks_fargate_profile - Refactor the module to use shared wrappers in ``module_utils/eks.py``, in preparation for its promotion to ``amazon.aws``.
+  - eks_fargate_profile - Rename the O(name) option to O(fargate_profile_name) and the O(role_arn) option to O(pod_execution_role_arn). The old names are kept as aliases.
+  - eks_fargate_profile - Document every field of RV(fargate_profile) returned by AWS, including the new RV(fargate_profile.health).
+  - eks_fargate_profile - The module now fails with a clear message when the Fargate profile is being deleted or is in a failed status and O(state=present).
+  - eks_fargate_profile - Use the AWS-provided EKS waiters instead of the ones from ``amazon.aws``, and read the tags of the profile from its description instead of an extra ``ListTagsForResource`` call.
+bugfixes:
+  - eks_fargate_profile - A change of O(pod_execution_role_arn) of an existing profile is now always detected. The ARNs were compared as sets of characters.
+  - eks_fargate_profile - Selectors are now compared without regard to their order, and a selector without labels is no longer reported as a change.
+  - eks_fargate_profile - Tag keys and Kubernetes label keys are no longer converted to snake_case in the returned profile.
+  - eks_fargate_profile - Waiting for a profile now fails at once when it reaches V(CREATE_FAILED) or V(DELETE_FAILED), with the health issues AWS reports, instead of waiting until O(wait_timeout).
+  - eks_fargate_profile - O(state=absent) with O(wait=true) now waits for a profile that is already being deleted.
+  - eks_fargate_profile - Waiting for the other profiles of the cluster now lists all of them, and no longer fails when one of them is deleted while the module waits.
+  - eks_fargate_profile - Fix the O(selectors[].labels) example, which was a list instead of a dictionary.

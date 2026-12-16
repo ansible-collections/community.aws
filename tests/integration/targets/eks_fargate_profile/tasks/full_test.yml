@@ -1,428 +1,449 @@
-# Creating dependencies
-- name: create IAM instance role
-  iam_role:
-    name: 'ansible-test-aws_eks_fargate_profile'
+- name: Create the Fargate pod execution role
+  amazon.aws.iam_role:
+    name: '{{ eks_fargate_role_name }}'
     assume_role_policy_document: '{{ lookup(''file'',''eks-fargate-profile-trust-policy.json'') }}'
     state: present
     managed_policies:
       - AmazonEKSFargatePodExecutionRolePolicy
   register: iam_role_fargate
 
-- name: Pause a few seconds to ensure IAM role is available to next task
-  pause:
-    seconds: 10
+- name: Wait for the IAM role to propagate
+  ansible.builtin.pause:
+    seconds: 15
 
-# Test - Try Create Fargate profile in non existent EKS
-- name: attempt to create fargate profile in non existent eks
-  eks_fargate_profile:
-    name: '{{ eks_fargate_profile_name_a }}'
-    state: present
+# ============================================================
+# Error paths
+# ============================================================
+- name: Create a Fargate profile in a non-existent cluster
+  community.aws.eks_fargate_profile:
+    fargate_profile_name: '{{ eks_fargate_profile_name_a }}'
     cluster_name: fake_cluster
-    role_arn: '{{ iam_role_fargate.iam_role.arn }}'
-    subnets: >-
-      {{setup_subnets.results|selectattr('subnet.tags.Name', 'contains',
-      'private') | map(attribute='subnet.id') }}
+    pod_execution_role_arn: '{{ iam_role_fargate.iam_role.arn }}'
+    subnets: '{{ private_subnet_ids }}'
     selectors: '{{ selectors }}'
-  register: aws_eks_non_existent_eks
-  ignore_errors: 'yes'
+  register: result
+  ignore_errors: true
 
-- name: check that eks_fargate_profile did nothing
-  assert:
+- name: Check that creating in a non-existent cluster failed
+  ansible.builtin.assert:
     that:
-      - aws_eks_non_existent_eks is failed
+      - result is failed
+      - result.msg.startswith("Failed to create Fargate profile " ~ eks_fargate_profile_name_a)
 
-# Test - Try deleting a non-existent fargate profile
-- name: delete an as yet non-existent fargate profile
-  eks_fargate_profile:
-    name: fake_profile
+- name: Create a Fargate profile with public subnets
+  community.aws.eks_fargate_profile:
+    fargate_profile_name: '{{ eks_fargate_profile_name_a }}'
+    cluster_name: '{{ eks_cluster_name }}'
+    pod_execution_role_arn: '{{ iam_role_fargate.iam_role.arn }}'
+    subnets: '{{ public_subnet_ids }}'
+    selectors: '{{ selectors }}'
+    wait: true
+  register: result
+  ignore_errors: true
+
+- name: Check that creating with public subnets failed
+  ansible.builtin.assert:
+    that:
+      - result is failed
+      - result.msg.endswith("provided in Fargate Profile is not a private subnet")
+
+# ============================================================
+# Delete a profile that was never created
+# ============================================================
+- name: Delete a non-existent Fargate profile (check mode)
+  community.aws.eks_fargate_profile:
+    fargate_profile_name: fake_profile
     cluster_name: '{{ eks_cluster_name }}'
     state: absent
-    role_arn: '{{ iam_role_fargate.iam_role.arn }}'
-    subnets: >-
-      {{setup_subnets.results|selectattr('subnet.tags.Name', 'contains',
-      'private') | map(attribute='subnet.id') }}
-    selectors: '{{ selectors }}'
-  register: eks_fargate_profile_delete_non_existent
-  ignore_errors: 'yes'
+  register: result
+  check_mode: true
 
-- name: check that eks_fargate_profile did nothing
-  assert:
-    that:
-      - eks_fargate_profile_delete_non_existent is not changed
-
-# Test - Try Create Fargate Profile A with wait and public subnet
-- name: Try create Fargate Profile with public subnets
-  eks_fargate_profile:
-    name: '{{ eks_fargate_profile_name_a }}'
-    state: present
+- name: Delete a non-existent Fargate profile
+  community.aws.eks_fargate_profile:
+    fargate_profile_name: fake_profile
     cluster_name: '{{ eks_cluster_name }}'
-    role_arn: '{{ iam_role_fargate.iam_role.arn }}'
-    subnets: >-
-      {{setup_subnets.results|selectattr('subnet.tags.Name', 'contains',
-      'public') | map(attribute='subnet.id') }}
-    selectors: '{{ selectors }}'
-    wait: true
-  register: eks_fargate_profile_create
-  ignore_errors: 'yes'
+    state: absent
+  register: result_real
 
-- name: check that eks_fargate_profile is not created
-  assert:
+- name: Check that deleting a non-existent Fargate profile did nothing
+  ansible.builtin.assert:
     that:
-      - not eks_fargate_profile_create.changed
-      - eks_fargate_profile_create.msg.endswith("provided in Fargate Profile is not a private subnet")
+      - item is not changed
+      - item.msg == "Fargate profile does not exist."
+      - item.fargate_profile == {}
+  loop:
+    - '{{ result }}'
+    - '{{ result_real }}'
 
-# Create Fargate_profile with wait
-- name: create Fargate Profile with wait (check mode)
-  eks_fargate_profile:
-    name: '{{ eks_fargate_profile_name_a }}'
-    state: present
-    cluster_name: '{{ eks_cluster_name }}'
-    role_arn: '{{ iam_role_fargate.iam_role.arn }}'
-    subnets: >-
-      {{setup_subnets.results|selectattr('subnet.tags.Name', 'contains',
-      'private') | map(attribute='subnet.id') }}
-    selectors: '{{ selectors }}'
-    wait: true
+# ============================================================
+# Create profile A, with labels and tags, and wait
+# ============================================================
+- name: Create Fargate profile A (check mode)
+  community.aws.eks_fargate_profile:
+    <<: &profile_a
+      fargate_profile_name: '{{ eks_fargate_profile_name_a }}'
+      cluster_name: '{{ eks_cluster_name }}'
+      pod_execution_role_arn: '{{ iam_role_fargate.iam_role.arn }}'
+      subnets: '{{ private_subnet_ids }}'
+      selectors: '{{ selectors_with_labels }}'
     tags: '{{ tags }}'
-  register: eks_fargate_profile_create
-  ignore_errors: 'yes'
-  check_mode: True
-
-- name: check that eks_fargate_profile_create is changed (check mode)
-  assert:
-    that:
-      - eks_fargate_profile_create.changed
-
-- name: create Fargate Profile with wait
-  eks_fargate_profile:
-    name: '{{ eks_fargate_profile_name_a }}'
-    state: present
-    cluster_name: '{{ eks_cluster_name }}'
-    role_arn: '{{ iam_role_fargate.iam_role.arn }}'
-    subnets: >-
-      {{setup_subnets.results|selectattr('subnet.tags.Name', 'contains',
-      'private') | map(attribute='subnet.id') }}
-    selectors: '{{ selectors }}'
     wait: true
+  register: result
+  check_mode: true
+
+- name: Check that Fargate profile A would have been created
+  ansible.builtin.assert:
+    that:
+      - result is changed
+      - 'result.msg == "Check mode: would have created Fargate profile."'
+      - result.fargate_profile == {}
+
+- name: Create Fargate profile A
+  community.aws.eks_fargate_profile:
+    <<: *profile_a
     tags: '{{ tags }}'
-  register: eks_fargate_profile_create
-  ignore_errors: 'yes'
-
-- name: check that eks_fargate_profile is created
-  assert:
-    that:
-      - eks_fargate_profile_create.changed
-      - eks_fargate_profile_create.status == "ACTIVE"
-
-- name: Try create same Fargate Profile with wait (idempotency)(check mode)
-  eks_fargate_profile:
-    name: '{{ eks_fargate_profile_name_a }}'
-    state: present
-    cluster_name: '{{ eks_cluster_name }}'
-    role_arn: '{{ iam_role_fargate.iam_role.arn }}'
-    subnets: >-
-      {{setup_subnets.results|selectattr('subnet.tags.Name', 'contains',
-      'private') | map(attribute='subnet.id') }}
-    selectors: '{{ selectors }}'
     wait: true
+  register: create_a
+
+- name: Check that Fargate profile A was created
+  ansible.builtin.assert:
+    that:
+      - create_a is changed
+      - create_a.msg == "Fargate profile created."
+      - create_a.fargate_profile.fargate_profile_name == eks_fargate_profile_name_a
+      - create_a.fargate_profile.cluster_name == eks_cluster_name
+      - create_a.fargate_profile.pod_execution_role_arn == iam_role_fargate.iam_role.arn
+      - create_a.fargate_profile.status == "ACTIVE"
+      - create_a.fargate_profile.subnets | sort == private_subnet_ids | sort
+      - create_a.fargate_profile.tags == tags
+      - create_a.fargate_profile.fargate_profile_arn.startswith("arn:aws:eks:")
+      - create_a.fargate_profile.created_at is defined
+      - create_a.fargate_profile.health is defined
+      - (create_a.fargate_profile.selectors | selectattr("namespace", "equalto", "fp-labels") | first).labels == labels_expected
+  vars:
+    labels_expected:
+      appName: web
+
+- name: Create Fargate profile A again, selectors in another order (idempotency) (check mode)
+  community.aws.eks_fargate_profile:
+    fargate_profile_name: '{{ eks_fargate_profile_name_a }}'
+    cluster_name: '{{ eks_cluster_name }}'
+    pod_execution_role_arn: '{{ iam_role_fargate.iam_role.arn }}'
+    subnets: '{{ private_subnet_ids }}'
+    selectors: '{{ selectors_with_labels | reverse | list }}'
     tags: '{{ tags }}'
-  register: eks_fargate_profile_create
-  ignore_errors: 'yes'
-  check_mode: True
-
-- name: check that eks_fargate_profile_create is not changed (idempotency)(check mode)
-  assert:
-    that:
-      - not eks_fargate_profile_create.changed
-
-- name: Try create same Fargate Profile with wait (idempotency)
-  eks_fargate_profile:
-    name: '{{ eks_fargate_profile_name_a }}'
-    state: present
-    cluster_name: '{{ eks_cluster_name }}'
-    role_arn: '{{ iam_role_fargate.iam_role.arn }}'
-    subnets: >-
-      {{setup_subnets.results|selectattr('subnet.tags.Name', 'contains',
-      'private') | map(attribute='subnet.id') }}
-    selectors: '{{ selectors }}'
     wait: true
+  register: result
+  check_mode: true
+
+- name: Create Fargate profile A again, selectors in another order (idempotency)
+  community.aws.eks_fargate_profile:
+    fargate_profile_name: '{{ eks_fargate_profile_name_a }}'
+    cluster_name: '{{ eks_cluster_name }}'
+    pod_execution_role_arn: '{{ iam_role_fargate.iam_role.arn }}'
+    subnets: '{{ private_subnet_ids }}'
+    selectors: '{{ selectors_with_labels | reverse | list }}'
     tags: '{{ tags }}'
-  register: eks_fargate_profile_create
-  ignore_errors: 'yes'
-
-- name: check that eks_fargate_profile_create is not changed (idempotency)
-  assert:
-    that:
-      - not eks_fargate_profile_create.changed
-
-# Update tags Fargate_profile
-- name: update tags in Fargate Profile a with wait (check mode)
-  eks_fargate_profile:
-    name: '{{ eks_fargate_profile_name_a }}'
-    state: present
-    cluster_name: '{{ eks_cluster_name }}'
-    role_arn: '{{ iam_role_fargate.iam_role.arn }}'
-    subnets: >-
-      {{setup_subnets.results|selectattr('subnet.tags.Name', 'contains',
-      'private') | map(attribute='subnet.id') }}
-    selectors: '{{ selectors }}'
     wait: true
+  register: result_real
+
+- name: Check that Fargate profile A was not changed (idempotency)
+  ansible.builtin.assert:
+    that:
+      - item is not changed
+      - item.msg == "Fargate profile is up to date."
+      - item.fargate_profile.fargate_profile_arn == create_a.fargate_profile.fargate_profile_arn
+  loop:
+    - '{{ result }}'
+    - '{{ result_real }}'
+
+# ============================================================
+# Changes to an immutable profile fail
+# ============================================================
+- name: Change the selectors of Fargate profile A
+  community.aws.eks_fargate_profile:
+    fargate_profile_name: '{{ eks_fargate_profile_name_a }}'
+    cluster_name: '{{ eks_cluster_name }}'
+    pod_execution_role_arn: '{{ iam_role_fargate.iam_role.arn }}'
+    subnets: '{{ private_subnet_ids }}'
+    selectors: '{{ selectors }}'
+  register: result
+  ignore_errors: true
+
+- name: Check that changing the selectors failed
+  ansible.builtin.assert:
+    that:
+      - result is failed
+      - result.msg.startswith("Cannot update selectors of Fargate profile " ~ eks_fargate_profile_name_a ~ ".")
+
+# Also covers the old option names, kept as aliases.
+- name: Change the pod execution role of Fargate profile A, using the old option names
+  community.aws.eks_fargate_profile:
+    name: '{{ eks_fargate_profile_name_a }}'
+    cluster_name: '{{ eks_cluster_name }}'
+    role_arn: '{{ iam_role.iam_role.arn }}'
+    subnets: '{{ private_subnet_ids }}'
+    selectors: '{{ selectors_with_labels }}'
+  register: result
+  ignore_errors: true
+
+- name: Check that changing the pod execution role failed
+  ansible.builtin.assert:
+    that:
+      - result is failed
+      - result.msg.startswith("Cannot update pod_execution_role_arn of Fargate profile " ~ eks_fargate_profile_name_a ~ ".")
+
+# ============================================================
+# Update the tags of profile A
+# ============================================================
+- name: Replace the tags of Fargate profile A (check mode)
+  community.aws.eks_fargate_profile:
+    <<: *profile_a
     tags:
       env: test
       test: foo
-  register: eks_fargate_profile_update
-  ignore_errors: 'yes'
-  check_mode: True
+  register: result
+  check_mode: true
 
-- name: check that eks_fargate_profile_update is changed (check mode)
-  assert:
+- name: Check that the tags of Fargate profile A would have been updated
+  ansible.builtin.assert:
     that:
-      - eks_fargate_profile_update.changed
+      - result is changed
+      - 'result.msg == "Check mode: would have updated the tags of Fargate profile."'
 
-- name: update tags in Fargate Profile a with wait
-  eks_fargate_profile:
-    name: '{{ eks_fargate_profile_name_a }}'
-    state: present
-    cluster_name: '{{ eks_cluster_name }}'
-    role_arn: '{{ iam_role_fargate.iam_role.arn }}'
-    subnets: >-
-      {{setup_subnets.results|selectattr('subnet.tags.Name', 'contains',
-      'private') | map(attribute='subnet.id') }}
-    selectors: '{{ selectors }}'
-    wait: true
+- name: Replace the tags of Fargate profile A
+  community.aws.eks_fargate_profile:
+    <<: *profile_a
     tags:
       env: test
       test: foo
-  register: eks_fargate_profile_update
-  ignore_errors: 'yes'
+  register: result
 
-- name: check that eks_fargate_profile_update is changed
-  assert:
+- name: Check that the tags of Fargate profile A were replaced
+  ansible.builtin.assert:
     that:
-      - eks_fargate_profile_update.changed
+      - result is changed
+      - result.msg == "Fargate profile tags updated."
+      - 'result.fargate_profile.tags == {"env": "test", "test": "foo"}'
 
-- name: Try update tags again in Fargate Profile a with wait (idempotency)(check mode)
-  eks_fargate_profile:
-    name: '{{ eks_fargate_profile_name_a }}'
-    state: present
-    cluster_name: '{{ eks_cluster_name }}'
-    role_arn: '{{ iam_role_fargate.iam_role.arn }}'
-    subnets: >-
-      {{setup_subnets.results|selectattr('subnet.tags.Name', 'contains',
-      'private') | map(attribute='subnet.id') }}
-    selectors: '{{ selectors }}'
-    wait: true
+- name: Replace the tags of Fargate profile A again (idempotency) (check mode)
+  community.aws.eks_fargate_profile:
+    <<: *profile_a
     tags:
       env: test
       test: foo
-  register: eks_fargate_profile_update
-  ignore_errors: 'yes'
-  check_mode: True
+  register: result
+  check_mode: true
 
-- name: check that eks_fargate_profile_update is not changed (idempotency)(check mode)
-  assert:
-    that:
-      - not eks_fargate_profile_update.changed
-
-- name: Try update tags again in Fargate Profile a with wait (idempotency)
-  eks_fargate_profile:
-    name: '{{ eks_fargate_profile_name_a }}'
-    state: present
-    cluster_name: '{{ eks_cluster_name }}'
-    role_arn: '{{ iam_role_fargate.iam_role.arn }}'
-    subnets: >-
-      {{setup_subnets.results|selectattr('subnet.tags.Name', 'contains',
-      'private') | map(attribute='subnet.id') }}
-    selectors: '{{ selectors }}'
-    wait: true
+- name: Replace the tags of Fargate profile A again (idempotency)
+  community.aws.eks_fargate_profile:
+    <<: *profile_a
     tags:
       env: test
       test: foo
-  register: eks_fargate_profile_update
-  ignore_errors: 'yes'
+  register: result_real
 
-- name: check that eks_fargate_profile_update is not changed (idempotency)
-  assert:
+- name: Check that the tags of Fargate profile A were not changed (idempotency)
+  ansible.builtin.assert:
     that:
-      - not eks_fargate_profile_update.changed
+      - item is not changed
+      - item.msg == "Fargate profile is up to date."
+      - 'item.fargate_profile.tags == {"env": "test", "test": "foo"}'
+  loop:
+    - '{{ result }}'
+    - '{{ result_real }}'
 
-# Create Fargate Profile b without wait
-- name: create Fargate Profile b without wait (check mode)
-  eks_fargate_profile:
-    name: '{{ eks_fargate_profile_name_b }}'
-    state: present
-    cluster_name: '{{ eks_cluster_name }}'
-    role_arn: '{{ iam_role_fargate.iam_role.arn }}'
-    subnets: >-
-      {{setup_subnets.results|selectattr('subnet.tags.Name', 'contains',
-      'private') | map(attribute='subnet.id') }}
-    selectors: '{{ selectors }}'
-  register: eks_fargate_profile_create_b
-  ignore_errors: 'yes'
-  check_mode: True
+- name: Add a tag to Fargate profile A without purging
+  community.aws.eks_fargate_profile:
+    <<: *profile_a
+    tags:
+      CostCenter: '1234'
+    purge_tags: false
+  register: result
 
-- name: check that eks_fargate_profile is created (check mode)
-  assert:
+- name: Check that the tag was added and the others kept
+  ansible.builtin.assert:
     that:
-      - eks_fargate_profile_create_b.changed
+      - result is changed
+      - 'result.fargate_profile.tags == {"env": "test", "test": "foo", "CostCenter": "1234"}'
 
-- name: create Fargate Profile b without wait
-  eks_fargate_profile:
-    name: '{{ eks_fargate_profile_name_b }}'
-    state: present
-    cluster_name: '{{ eks_cluster_name }}'
-    role_arn: '{{ iam_role_fargate.iam_role.arn }}'
-    subnets: >-
-      {{setup_subnets.results|selectattr('subnet.tags.Name', 'contains',
-      'private') | map(attribute='subnet.id') }}
-    selectors: '{{ selectors }}'
-  register: eks_fargate_profile_create_b
-  ignore_errors: 'yes'
+- name: Leave the tags of Fargate profile A alone when tags are not set
+  community.aws.eks_fargate_profile:
+    <<: *profile_a
+  register: result
 
-- name: check that eks_fargate_profile is created
-  assert:
+- name: Check that the tags of Fargate profile A were kept
+  ansible.builtin.assert:
     that:
-      - eks_fargate_profile_create_b.changed
-      - eks_fargate_profile_create_b.status == "CREATING"
+      - result is not changed
+      - 'result.fargate_profile.tags == {"env": "test", "test": "foo", "CostCenter": "1234"}'
 
-- name: create Fargate Profile b without wait (idempotency)(check mode)
-  eks_fargate_profile:
-    name: '{{ eks_fargate_profile_name_b }}'
-    state: present
-    cluster_name: '{{ eks_cluster_name }}'
-    role_arn: '{{ iam_role_fargate.iam_role.arn }}'
-    subnets: >-
-      {{setup_subnets.results|selectattr('subnet.tags.Name', 'contains',
-      'private') | map(attribute='subnet.id') }}
-    selectors: '{{ selectors }}'
-  register: eks_fargate_profile_create_b
-  ignore_errors: 'yes'
-  check_mode: True
+# ============================================================
+# Create profile B without waiting
+# ============================================================
+- name: Create Fargate profile B without wait (check mode)
+  community.aws.eks_fargate_profile:
+    <<: &profile_b
+      fargate_profile_name: '{{ eks_fargate_profile_name_b }}'
+      cluster_name: '{{ eks_cluster_name }}'
+      pod_execution_role_arn: '{{ iam_role_fargate.iam_role.arn }}'
+      subnets: '{{ private_subnet_ids }}'
+      selectors: '{{ selectors }}'
+  register: result
+  check_mode: true
 
-- name: check that eks_fargate_profile_b is not changed (idempotency)(check mode)
-  assert:
+- name: Check that Fargate profile B would have been created
+  ansible.builtin.assert:
     that:
-      - not eks_fargate_profile_create_b.changed
+      - result is changed
+      - 'result.msg == "Check mode: would have created Fargate profile."'
 
-- name: create Fargate Profile without wait (idempotency)
-  eks_fargate_profile:
-    name: '{{ eks_fargate_profile_name_b }}'
-    state: present
-    cluster_name: '{{ eks_cluster_name }}'
-    role_arn: '{{ iam_role_fargate.iam_role.arn }}'
-    subnets: >-
-      {{setup_subnets.results|selectattr('subnet.tags.Name', 'contains',
-      'private') | map(attribute='subnet.id') }}
-    selectors: '{{ selectors }}'
-  register: eks_fargate_profile_create_b
-  ignore_errors: 'yes'
+- name: Create Fargate profile B without wait
+  community.aws.eks_fargate_profile:
+    <<: *profile_b
+  register: result
 
-- name: check that eks_fargate_profile is not changed (idempotency)
-  assert:
+- name: Check that Fargate profile B is being created
+  ansible.builtin.assert:
     that:
-      - not eks_fargate_profile_create_b.changed
+      - result is changed
+      - result.msg == "Fargate profile created."
+      - result.fargate_profile.status == "CREATING"
+      - result.fargate_profile.tags | default({}) == {}
 
-# Delete Fargate Profile A without wait (test check_profiles_status function)
-- name: delete a fargate profile a (check mode)
-  eks_fargate_profile:
-    name: '{{ eks_fargate_profile_name_a }}'
-    cluster_name: '{{ eks_cluster_name }}'
-    state: absent
-  register: eks_fargate_profile_delete
-  check_mode: True
+- name: Create Fargate profile B without wait again (idempotency) (check mode)
+  community.aws.eks_fargate_profile:
+    <<: *profile_b
+  register: result
+  check_mode: true
 
-- name: check that eks_fargate_profile a is changed (check mode)
-  assert:
+- name: Create Fargate profile B without wait again (idempotency)
+  community.aws.eks_fargate_profile:
+    <<: *profile_b
+  register: result_real
+
+- name: Check that Fargate profile B was not changed (idempotency)
+  ansible.builtin.assert:
     that:
-      - eks_fargate_profile_delete.changed
+      - item is not changed
+      - item.msg == "Fargate profile is up to date."
+  loop:
+    - '{{ result }}'
+    - '{{ result_real }}'
 
-- name: delete a fargate profile
-  eks_fargate_profile:
-    name: '{{ eks_fargate_profile_name_a }}'
+# ============================================================
+# Delete profile A without waiting, while B may still be creating
+# ============================================================
+- name: Delete Fargate profile A (check mode)
+  community.aws.eks_fargate_profile:
+    fargate_profile_name: '{{ eks_fargate_profile_name_a }}'
     cluster_name: '{{ eks_cluster_name }}'
     state: absent
-  register: eks_fargate_profile_delete
+  register: result
+  check_mode: true
 
-- name: check that eks_fargate_profile is deleted
-  assert:
+- name: Check that Fargate profile A would have been deleted
+  ansible.builtin.assert:
     that:
-      - eks_fargate_profile_delete.changed
+      - result is changed
+      - 'result.msg == "Check mode: would have deleted Fargate profile."'
+      - result.fargate_profile == {}
 
-- name: delete a fargate profile a (idempotency)(check mode)
-  eks_fargate_profile:
-    name: '{{ eks_fargate_profile_name_a }}'
+- name: Delete Fargate profile A, waiting for profile B to finish creating first
+  community.aws.eks_fargate_profile:
+    fargate_profile_name: '{{ eks_fargate_profile_name_a }}'
     cluster_name: '{{ eks_cluster_name }}'
     state: absent
-  register: eks_fargate_profile_delete
-  check_mode: True
+  register: result
 
-- name: check that eks_fargate_profile did nothing (idempotency)(check mode)
-  assert:
+- name: Check that Fargate profile A was deleted
+  ansible.builtin.assert:
     that:
-      - not eks_fargate_profile_delete.changed
+      - result is changed
+      - result.msg == "Fargate profile deleted."
+      - result.fargate_profile == {}
 
-- name: delete a fargate profile a (idempotency)
-  eks_fargate_profile:
-    name: '{{ eks_fargate_profile_name_a }}'
+- name: Delete Fargate profile A again (idempotency) (check mode)
+  community.aws.eks_fargate_profile:
+    fargate_profile_name: '{{ eks_fargate_profile_name_a }}'
     cluster_name: '{{ eks_cluster_name }}'
     state: absent
-  register: eks_fargate_profile_delete
+  register: result
+  check_mode: true
 
-- name: check that eks_fargate_profile did nothing (idempotency)
-  assert:
-    that:
-      - not eks_fargate_profile_delete.changed
-
-# Delete Fargate Profile b with wait
-- name: delete a fargate profile b (check mode)
-  eks_fargate_profile:
-    name: '{{ eks_fargate_profile_name_b }}'
+- name: Delete Fargate profile A again, waiting for it to be gone (idempotency)
+  community.aws.eks_fargate_profile:
+    fargate_profile_name: '{{ eks_fargate_profile_name_a }}'
     cluster_name: '{{ eks_cluster_name }}'
     state: absent
     wait: true
-  register: eks_fargate_profile_b_delete
-  check_mode: True
+  register: result_real
 
-- name: check that eks_fargate_profile is deleted (check mode)
-  assert:
+# Profile A may still be in DELETING, which is not a change either.
+- name: Check that deleting Fargate profile A again did nothing (idempotency)
+  ansible.builtin.assert:
     that:
-      - eks_fargate_profile_b_delete.changed
+      - item is not changed
+      - item.msg in ["Fargate profile does not exist.", "Fargate profile is already being deleted."]
+  loop:
+    - '{{ result }}'
+    - '{{ result_real }}'
 
-- name: delete a fargate profile b
-  eks_fargate_profile:
-    name: '{{ eks_fargate_profile_name_b }}'
+# ============================================================
+# Delete profile B and wait
+# ============================================================
+- name: Delete Fargate profile B (check mode)
+  community.aws.eks_fargate_profile:
+    fargate_profile_name: '{{ eks_fargate_profile_name_b }}'
     cluster_name: '{{ eks_cluster_name }}'
     state: absent
     wait: true
-  register: eks_fargate_profile_b_delete
+  register: result
+  check_mode: true
 
-- name: check that eks_fargate_profile is deleted
-  assert:
+- name: Check that Fargate profile B would have been deleted
+  ansible.builtin.assert:
     that:
-      - eks_fargate_profile_b_delete.changed
+      - result is changed
+      - 'result.msg == "Check mode: would have deleted Fargate profile."'
 
-- name: delete a fargate profile b (idempotency)(check mode)
-  eks_fargate_profile:
-    name: '{{ eks_fargate_profile_name_b }}'
+- name: Delete Fargate profile B
+  community.aws.eks_fargate_profile:
+    fargate_profile_name: '{{ eks_fargate_profile_name_b }}'
     cluster_name: '{{ eks_cluster_name }}'
     state: absent
     wait: true
-  register: eks_fargate_profile_b_delete
+  register: result
 
-- name: check that eks_fargate_profile did nothing (idempotency)(check mode)
-  assert:
+- name: Check that Fargate profile B was deleted
+  ansible.builtin.assert:
     that:
-      - not eks_fargate_profile_b_delete.changed
+      - result is changed
+      - result.msg == "Fargate profile deleted."
 
-- name: delete a fargate profile b (idempotency)
-  eks_fargate_profile:
-    name: '{{ eks_fargate_profile_name_b }}'
+- name: Delete Fargate profile B again (idempotency) (check mode)
+  community.aws.eks_fargate_profile:
+    fargate_profile_name: '{{ eks_fargate_profile_name_b }}'
     cluster_name: '{{ eks_cluster_name }}'
     state: absent
     wait: true
-  register: eks_fargate_profile_b_delete
+  register: result
+  check_mode: true
 
-- name: check that eks_fargate_profile did nothing (idempotency)
-  assert:
+- name: Delete Fargate profile B again (idempotency)
+  community.aws.eks_fargate_profile:
+    fargate_profile_name: '{{ eks_fargate_profile_name_b }}'
+    cluster_name: '{{ eks_cluster_name }}'
+    state: absent
+    wait: true
+  register: result_real
+
+- name: Check that deleting Fargate profile B again did nothing (idempotency)
+  ansible.builtin.assert:
     that:
-      - not eks_fargate_profile_b_delete.changed
+      - item is not changed
+      - item.msg == "Fargate profile does not exist."
+      - item.fargate_profile == {}
+  loop:
+    - '{{ result }}'
+    - '{{ result_real }}'
