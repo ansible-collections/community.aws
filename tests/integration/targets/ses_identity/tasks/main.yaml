@@ -272,6 +272,90 @@
           that:
             - result.changed == True
   # ============================================================
+  - name: test custom MAIL FROM domain
+    block:
+      - name: set a custom MAIL FROM domain (check mode)
+        ses_identity:
+          identity: "{{ domain_identity }}-mailfrom"
+          mail_from_domain: "bounce.{{ domain_identity }}-mailfrom"
+          state: present
+        check_mode: true
+        register: result
+      - name: assert changed is True
+        assert:
+          that:
+            - result is changed
+      - name: set a custom MAIL FROM domain
+        ses_identity:
+          identity: "{{ domain_identity }}-mailfrom"
+          mail_from_domain: "bounce.{{ domain_identity }}-mailfrom"
+          state: present
+        register: result
+      - name: assert the MAIL FROM domain is set
+        assert:
+          that:
+            - result is changed
+            - result.mail_from_attributes.mail_from_domain == 'bounce.' ~ domain_identity ~ '-mailfrom'
+            - result.mail_from_attributes.behavior_on_mx_failure == 'UseDefaultValue'
+      - name: set the same custom MAIL FROM domain
+        ses_identity:
+          identity: "{{ domain_identity }}-mailfrom"
+          mail_from_domain: "bounce.{{ domain_identity }}-mailfrom"
+          state: present
+        register: result
+      - name: assert changed is False
+        assert:
+          that:
+            - result is not changed
+      - name: register identity without mail_from_domain
+        ses_identity:
+          identity: "{{ domain_identity }}-mailfrom"
+          state: present
+        register: result
+      - name: assert the MAIL FROM domain is kept
+        assert:
+          that:
+            - result is not changed
+            - result.mail_from_attributes.mail_from_domain == 'bounce.' ~ domain_identity ~ '-mailfrom'
+      - name: reject messages when the MAIL FROM MX record is missing
+        ses_identity:
+          identity: "{{ domain_identity }}-mailfrom"
+          mail_from_domain: "bounce.{{ domain_identity }}-mailfrom"
+          behavior_on_mx_failure: reject_message
+          state: present
+        register: result
+      - name: assert the behavior is updated
+        assert:
+          that:
+            - result is changed
+            - result.mail_from_attributes.behavior_on_mx_failure == 'RejectMessage'
+      - name: remove the custom MAIL FROM domain
+        ses_identity:
+          identity: "{{ domain_identity }}-mailfrom"
+          mail_from_domain: ''
+          state: present
+        register: result
+      - name: assert the MAIL FROM domain is removed
+        assert:
+          that:
+            - result is changed
+            - result.mail_from_attributes.mail_from_domain is undefined
+      - name: remove the custom MAIL FROM domain again
+        ses_identity:
+          identity: "{{ domain_identity }}-mailfrom"
+          mail_from_domain: ''
+          state: present
+        register: result
+      - name: assert changed is False
+        assert:
+          that:
+            - result is not changed
+    always:
+      - name: cleanup domain identity
+        ses_identity:
+          identity: "{{ domain_identity }}-mailfrom"
+          state: absent
+  # ============================================================
   - name: test set notification queues
     block:
       - name: test topic

@@ -85,6 +85,22 @@ options:
             - This can only be false if both I(bounce_notifications) and I(complaint_notifications) specify SNS topics.
         type: 'bool'
         default: true
+    mail_from_domain:
+        description:
+            - Custom MAIL FROM domain of the identity, a subdomain of the identity domain.
+            - An empty string removes the custom MAIL FROM domain.
+            - If omitted, the MAIL FROM domain is not changed.
+        type: str
+        version_added: 13.0.0
+    behavior_on_mx_failure:
+        description:
+            - What SES does when the MX record of the custom MAIL FROM domain cannot be found.
+            - V(use_default_value) sends with the default MAIL FROM domain, V(reject_message) rejects the email.
+            - Only used with a non-empty O(mail_from_domain).
+        type: str
+        choices: [ 'use_default_value', 'reject_message' ]
+        default: use_default_value
+        version_added: 13.0.0
 extends_documentation_fragment:
     - amazon.aws.common.modules
     - amazon.aws.region.modules
@@ -107,6 +123,13 @@ EXAMPLES = r"""
 - name: Ensure example.com domain identity exists
   community.aws.ses_identity:
     identity: example.com
+    state: present
+
+- name: Ensure example.com sends with a custom MAIL FROM domain
+  community.aws.ses_identity:
+    identity: example.com
+    mail_from_domain: bounce.example.com
+    behavior_on_mx_failure: reject_message
     state: present
 
 # Create an SNS topic and send bounce and complaint notifications to it
@@ -215,6 +238,28 @@ notification_attributes:
         headers_in_delivery_notifications_enabled:
             description: Whether or not headers are included in messages delivered to the delivery topic.
             type: bool
+mail_from_attributes:
+    description: The custom MAIL FROM domain setup for the identity.
+    returned: success
+    type: complex
+    version_added: 13.0.0
+    sample: {
+        "behavior_on_mx_failure": "UseDefaultValue",
+        "mail_from_domain": "bounce.example.com",
+        "mail_from_domain_status": "Pending"
+    }
+    contains:
+        behavior_on_mx_failure:
+            description: What SES does when the MX record of the MAIL FROM domain cannot be found.
+            type: str
+        mail_from_domain:
+            description:
+              - The custom MAIL FROM domain.
+              - Omitted if the identity uses the default MAIL FROM domain.
+            type: str
+        mail_from_domain_status:
+            description: Whether SES found the MX record of the custom MAIL FROM domain.
+            type: str
 """
 
 import time
@@ -423,6 +468,40 @@ def create_mock_notifications_response(module):
     return resp
 
 
+MX_FAILURE_BEHAVIORS = {"use_default_value": "UseDefaultValue", "reject_message": "RejectMessage"}
+
+
+def get_mail_from_attributes(connection, module, identity):
+    try:
+        response = connection.get_identity_mail_from_domain_attributes(Identities=[identity], aws_retry=True)
+    except (BotoCoreError, ClientError) as e:
+        module.fail_json_aws(e, msg=f"Failed to retrieve identity MAIL FROM attributes for {identity}")
+    return response["MailFromDomainAttributes"].get(identity, {})
+
+
+def update_mail_from_domain(connection, module, identity):
+    mail_from_domain = module.params.get("mail_from_domain")
+    attributes = get_mail_from_attributes(connection, module, identity)
+    if mail_from_domain is None:
+        return False, attributes
+
+    desired = {"MailFromDomain": mail_from_domain}
+    current = {"MailFromDomain": attributes.get("MailFromDomain", "")}
+    if mail_from_domain:
+        desired["BehaviorOnMXFailure"] = MX_FAILURE_BEHAVIORS[module.params.get("behavior_on_mx_failure")]
+        current["BehaviorOnMXFailure"] = attributes.get("BehaviorOnMXFailure")
+    if desired == current:
+        return False, attributes
+
+    if module.check_mode:
+        return True, dict(attributes, **desired)
+    try:
+        connection.set_identity_mail_from_domain(Identity=identity, aws_retry=True, **desired)
+    except (BotoCoreError, ClientError) as e:
+        module.fail_json_aws(e, msg=f"Failed to set the MAIL FROM domain of {identity}")
+    return True, get_mail_from_attributes(connection, module, identity)
+
+
 def update_identity_notifications(connection, module):
     identity = module.params.get("identity")
     changed = False
@@ -490,6 +569,9 @@ def create_or_update_identity(connection, module, region, account_id):
     if notification_attributes is None:
         module.fail_json(msg="Unable to load identity notification attributes.")
 
+    mail_from_changed, mail_from_attributes = update_mail_from_domain(connection, module, identity)
+    changed |= mail_from_changed
+
     identity_arn = "arn:aws:ses:" + region + ":" + account_id + ":identity/" + identity
 
     module.exit_json(
@@ -498,6 +580,7 @@ def create_or_update_identity(connection, module, region, account_id):
         identity_arn=identity_arn,
         verification_attributes=camel_dict_to_snake_dict(verification_attributes),
         notification_attributes=camel_dict_to_snake_dict(notification_attributes),
+        mail_from_attributes=camel_dict_to_snake_dict(mail_from_attributes),
     )
 
 
@@ -537,6 +620,8 @@ def main():
             "complaint_notifications": dict(type="dict"),
             "delivery_notifications": dict(type="dict"),
             "feedback_forwarding": dict(default=True, type="bool"),
+            "mail_from_domain": dict(type="str"),
+            "behavior_on_mx_failure": dict(default="use_default_value", choices=list(MX_FAILURE_BEHAVIORS), type="str"),
         },
         supports_check_mode=True,
     )
