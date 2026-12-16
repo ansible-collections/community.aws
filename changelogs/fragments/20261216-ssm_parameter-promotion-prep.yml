@@ -1,0 +1,19 @@
+breaking_changes:
+  - ssm_parameter - The module now always returns RV(msg) and RV(parameter_metadata). RV(parameter_metadata) is an empty dictionary when the parameter does not exist, after it was deleted, and in check mode when it would have been created. The undocumented C(response) key, which held the raw response of the last API call, is no longer returned.
+minor_changes:
+  - ssm_parameter - Refactor the module to use shared wrappers and waiters in ``module_utils/ssm.py``, in preparation for its promotion to ``amazon.aws``.
+  - ssm_parameter - Add the O(mask_value) option. Set it to V(false) so that the O(value) of a parameter that is not a V(SecureString) is not treated as a secret.
+  - ssm_parameter - Document every field of RV(parameter_metadata) returned by AWS, including the new RV(parameter_metadata.arn), RV(parameter_metadata.key_id) and RV(parameter_metadata.allowed_pattern).
+  - ssm_parameter - The module now fails with a clear message when a write does not become visible in time, instead of only warning.
+  - ssm_parameter - O(key_id) and O(tier) no longer have a default. A new parameter still uses V(alias/aws/ssm) and V(Standard), and those of an existing parameter are left unchanged when the options are not set.
+deprecated_features:
+  - ssm_parameter - The O(decryption) option has no effect and is deprecated. It will be removed in release 14.0.0.
+bugfixes:
+  - ssm_parameter - The O(value) of a plain V(String) or V(StringList) parameter no longer masks unrelated output for the rest of the run on ansible-core 2.22 and later, when O(mask_value=false) is set (https://github.com/ansible-collections/community.aws/issues/2558).
+  - ssm_parameter - A change of O(key_id) or O(tier) is now applied to an existing parameter. Naming the key of an existing parameter in another form (key ID, key ARN or alias) is not reported as a change.
+  - ssm_parameter - Updating a V(SecureString) parameter no longer re-encrypts it with the AWS managed key when O(key_id) is not set, and updating any parameter keeps its tier, data type and allowed pattern.
+  - ssm_parameter - Updating an V(Advanced) parameter no longer fails because the module tried to move it back to the V(Standard) tier.
+  - ssm_parameter - O(tags) are now applied when O(overwrite_value=never).
+  - ssm_parameter - The description of an existing parameter can now be removed with O(description="").
+  - ssm_parameter - An error other than C(ParameterNotFound) while reading an existing parameter is now reported, instead of the parameter being treated as missing.
+  - ssm_parameter - Creating a parameter without O(value) now fails with a clear message, also in check mode.

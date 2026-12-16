@@ -1,0 +1,173 @@
+---
+- name: Create parameter for the overwrite_value tests
+  ssm_parameter:
+    name: '{{ overwrite_name }}'
+    description: '{{ simple_description }}'
+    value: '{{ simple_value }}'
+  register: result
+
+- assert:
+    that:
+      - result is changed
+      - result.parameter_metadata.version == 1
+
+# ============================================================
+# overwrite_value: never
+
+- name: Change value with overwrite_value=never (CHECK)
+  ssm_parameter:
+    name: '{{ overwrite_name }}'
+    description: '{{ updated_description }}'
+    value: '{{ updated_value }}'
+    overwrite_value: never
+  register: result
+  check_mode: true
+
+- assert:
+    that:
+      - result is not changed
+
+- name: Change value with overwrite_value=never
+  ssm_parameter:
+    name: '{{ overwrite_name }}'
+    description: '{{ updated_description }}'
+    value: '{{ updated_value }}'
+    overwrite_value: never
+  register: result
+
+- name: Lookup the value kept by overwrite_value=never
+  set_fact:
+    lookup_value: "{{ lookup('amazon.aws.ssm_parameter', overwrite_name, **connection_args) }}"
+
+- assert:
+    that:
+      - result is not changed
+      - result.msg == 'Parameter is up to date.'
+      - result.parameter_metadata.version == 1
+      - result.parameter_metadata.description == simple_description
+      - lookup_value == simple_value
+
+- name: Add tags with overwrite_value=never (CHECK)
+  ssm_parameter:
+    name: '{{ overwrite_name }}'
+    value: '{{ updated_value }}'
+    overwrite_value: never
+    tags: '{{ single_tag }}'
+  register: result
+  check_mode: true
+
+- assert:
+    that:
+      - result is changed
+      - "result.msg == 'Check mode: would have updated parameter (tags).'"
+      - result.parameter_metadata.tags == {}
+
+- name: Add tags with overwrite_value=never
+  ssm_parameter:
+    name: '{{ overwrite_name }}'
+    value: '{{ updated_value }}'
+    overwrite_value: never
+    tags: '{{ single_tag }}'
+  register: result
+
+- name: Lookup the value kept by overwrite_value=never
+  set_fact:
+    lookup_value: "{{ lookup('amazon.aws.ssm_parameter', overwrite_name, **connection_args) }}"
+
+- assert:
+    that:
+      - result is changed
+      - result.msg == 'Parameter updated (tags).'
+      - result.parameter_metadata.tags == single_tag
+      - result.parameter_metadata.version == 1
+      - lookup_value == simple_value
+
+- name: Add tags with overwrite_value=never - idempotency (CHECK)
+  ssm_parameter:
+    name: '{{ overwrite_name }}'
+    value: '{{ updated_value }}'
+    overwrite_value: never
+    tags: '{{ single_tag }}'
+  register: result
+  check_mode: true
+
+- assert:
+    that:
+      - result is not changed
+
+- name: Add tags with overwrite_value=never - idempotency
+  ssm_parameter:
+    name: '{{ overwrite_name }}'
+    value: '{{ updated_value }}'
+    overwrite_value: never
+    tags: '{{ single_tag }}'
+  register: result
+
+- assert:
+    that:
+      - result is not changed
+      - result.parameter_metadata.tags == single_tag
+
+# ============================================================
+# overwrite_value: always
+
+- name: Same value with overwrite_value=always (CHECK)
+  ssm_parameter:
+    name: '{{ overwrite_name }}'
+    value: '{{ simple_value }}'
+    overwrite_value: always
+  register: result
+  check_mode: true
+
+- assert:
+    that:
+      - result is changed
+      - "result.msg == 'Check mode: would have updated parameter (overwrite_value=always).'"
+      - result.parameter_metadata.version == 1
+
+- name: Same value with overwrite_value=always
+  ssm_parameter:
+    name: '{{ overwrite_name }}'
+    value: '{{ simple_value }}'
+    overwrite_value: always
+  register: result
+
+- assert:
+    that:
+      - result is changed
+      - result.parameter_metadata.version == 2
+      - result.parameter_metadata.description == simple_description
+      - result.parameter_metadata.tags == single_tag
+
+- name: Same value with overwrite_value=always - runs again
+  ssm_parameter:
+    name: '{{ overwrite_name }}'
+    value: '{{ simple_value }}'
+    overwrite_value: always
+  register: result
+
+- assert:
+    that:
+      - result is changed
+      - result.parameter_metadata.version == 3
+
+- name: Same value with the default overwrite_value=changed - no change
+  ssm_parameter:
+    name: '{{ overwrite_name }}'
+    value: '{{ simple_value }}'
+  register: result
+
+- assert:
+    that:
+      - result is not changed
+      - result.parameter_metadata.version == 3
+
+- name: Delete the overwrite_value parameter
+  ssm_parameter:
+    name: '{{ overwrite_name }}'
+    state: absent
+  register: result
+
+- assert:
+    that:
+      - result is changed

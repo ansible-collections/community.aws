@@ -1,0 +1,276 @@
+---
+# ============================================================
+# SecureString with the AWS managed key
+
+- name: Create SecureString parameter (CHECK)
+  ssm_parameter:
+    name: '{{ secure_name }}'
+    string_type: SecureString
+    value: '{{ secure_value }}'
+  register: result
+  check_mode: true
+
+- assert:
+    that:
+      - result is changed
+      - result.parameter_metadata == {}
+
+- name: Create SecureString parameter
+  ssm_parameter:
+    name: '{{ secure_name }}'
+    string_type: SecureString
+    value: '{{ secure_value }}'
+    # Ignored for a SecureString: the value stays masked
+    mask_value: false
+  register: result
+
+- name: Lookup the decrypted SecureString value
+  set_fact:
+    lookup_value: "{{ lookup('amazon.aws.ssm_parameter', secure_name, **connection_args) }}"
+  no_log: true
+
+- assert:
+    that:
+      - result is changed
+      - result.parameter_metadata.type == 'SecureString'
+      - result.parameter_metadata.key_id == 'alias/aws/ssm'
+      - result.parameter_metadata.version == 1
+      - lookup_value == secure_value
+
+- name: Create SecureString parameter - idempotency (CHECK)
+  ssm_parameter:
+    name: '{{ secure_name }}'
+    string_type: SecureString
+    value: '{{ secure_value }}'
+  register: result
+  check_mode: true
+
+- assert:
+    that:
+      - result is not changed
+
+- name: Create SecureString parameter - idempotency
+  ssm_parameter:
+    name: '{{ secure_name }}'
+    string_type: SecureString
+    value: '{{ secure_value }}'
+  register: result
+
+- assert:
+    that:
+      - result is not changed
+      - result.parameter_metadata.version == 1
+
+- name: Name the AWS managed key explicitly - no change
+  ssm_parameter:
+    name: '{{ secure_name }}'
+    string_type: SecureString
+    key_id: alias/aws/ssm
+    value: '{{ secure_value }}'
+  register: result
+
+- assert:
+    that:
+      - result is not changed
+
+- name: Update SecureString value (CHECK)
+  ssm_parameter:
+    name: '{{ secure_name }}'
+    string_type: SecureString
+    value: '{{ secure_updated_value }}'
+  register: result
+  check_mode: true
+
+- assert:
+    that:
+      - result is changed
+      - "result.msg == 'Check mode: would have updated parameter (value).'"
+      - result.parameter_metadata.version == 1
+
+- name: Update SecureString value
+  ssm_parameter:
+    name: '{{ secure_name }}'
+    string_type: SecureString
+    value: '{{ secure_updated_value }}'
+  register: result
+
+- name: Lookup the updated SecureString value
+  set_fact:
+    lookup_value: "{{ lookup('amazon.aws.ssm_parameter', secure_name, **connection_args) }}"
+  no_log: true
+
+- assert:
+    that:
+      - result is changed
+      - result.parameter_metadata.version == 2
+      - result.parameter_metadata.key_id == 'alias/aws/ssm'
+      - lookup_value == secure_updated_value
+
+- name: Update SecureString value - idempotency (CHECK)
+  ssm_parameter:
+    name: '{{ secure_name }}'
+    string_type: SecureString
+    value: '{{ secure_updated_value }}'
+  register: result
+  check_mode: true
+
+- assert:
+    that:
+      - result is not changed
+
+- name: Update SecureString value - idempotency
+  ssm_parameter:
+    name: '{{ secure_name }}'
+    string_type: SecureString
+    value: '{{ secure_updated_value }}'
+  register: result
+
+- assert:
+    that:
+      - result is not changed
+      - result.parameter_metadata.version == 2
+
+- name: Change the type of an existing parameter from SecureString to String (CHECK)
+  ssm_parameter:
+    name: '{{ secure_name }}'
+    string_type: String
+    value: '{{ secure_updated_value }}'
+  register: result
+  check_mode: true
+
+- assert:
+    that:
+      - result is changed
+      - "result.msg == 'Check mode: would have updated parameter (type).'"
+      - result.parameter_metadata.type == 'SecureString'
+
+- name: Change the type of an existing parameter from SecureString to String
+  ssm_parameter:
+    name: '{{ secure_name }}'
+    string_type: String
+    value: '{{ secure_updated_value }}'
+  register: result
+
+- assert:
+    that:
+      - result is changed
+      - result.parameter_metadata.type == 'String'
+      - result.parameter_metadata.version == 3
+      - '"key_id" not in result.parameter_metadata'
+
+- name: Change the type of an existing parameter from SecureString to String - idempotency
+  ssm_parameter:
+    name: '{{ secure_name }}'
+    string_type: String
+    value: '{{ secure_updated_value }}'
+  register: result
+
+- assert:
+    that:
+      - result is not changed
+      - result.parameter_metadata.version == 3
+
+- name: Delete SecureString parameter
+  ssm_parameter:
+    name: '{{ secure_name }}'
+    state: absent
+  register: result
+
+- assert:
+    that:
+      - result is changed
+
+# ============================================================
+# StringList
+
+- name: Create StringList parameter (CHECK)
+  ssm_parameter:
+    name: '{{ list_name }}'
+    string_type: StringList
+    value: '{{ list_value }}'
+  register: result
+  check_mode: true
+
+- assert:
+    that:
+      - result is changed
+
+- name: Create StringList parameter
+  ssm_parameter:
+    name: '{{ list_name }}'
+    string_type: StringList
+    value: '{{ list_value }}'
+  register: result
+
+- name: Lookup the StringList value
+  set_fact:
+    lookup_value: "{{ lookup('amazon.aws.ssm_parameter', list_name, **connection_args) }}"
+
+- assert:
+    that:
+      - result is changed
+      - result.parameter_metadata.type == 'StringList'
+      - '"key_id" not in result.parameter_metadata'
+      - lookup_value == list_value
+
+- name: Create StringList parameter - idempotency (CHECK)
+  ssm_parameter:
+    name: '{{ list_name }}'
+    string_type: StringList
+    value: '{{ list_value }}'
+  register: result
+  check_mode: true
+
+- assert:
+    that:
+      - result is not changed
+
+- name: Create StringList parameter - idempotency
+  ssm_parameter:
+    name: '{{ list_name }}'
+    string_type: StringList
+    value: '{{ list_value }}'
+  register: result
+
+- assert:
+    that:
+      - result is not changed
+
+- name: Delete StringList parameter
+  ssm_parameter:
+    name: '{{ list_name }}'
+    state: absent
+  register: result
+
+- assert:
+    that:
+      - result is changed
+
+# ============================================================
+# mask_value
+
+- name: Create a String parameter that is not a secret
+  ssm_parameter:
+    name: '{{ unmasked_name }}'
+    value: '{{ unmasked_value }}'
+    mask_value: false
+  register: result
+
+- assert:
+    that:
+      - result is changed
+
+- name: Create a String parameter that is not a secret - idempotency without mask_value
+  ssm_parameter:
+    name: '{{ unmasked_name }}'
+    value: '{{ unmasked_value }}'
+  register: result
+
+- assert:
+    that:
+      - result is not changed
+
+- name: Delete the unmasked parameter
+  ssm_parameter:
+    name: '{{ unmasked_name }}'
+    state: absent
