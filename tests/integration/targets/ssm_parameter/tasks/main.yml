@@ -8,7 +8,7 @@
       session_token: "{{ security_token | default(omit) }}"
   no_log: True
 
-- name: 'aws_ssm lookup plugin integration tests'
+- name: 'ssm_parameter integration tests'
   collections:
   - amazon.aws
   module_defaults:
@@ -24,6 +24,14 @@
     updated_description: 'This is an updated example'
     updated_value: 'A simple VALue **UPDATED**'
     simple_tag_param_name: '/{{ ssm_key_prefix }}/SimpleWithTags'
+    secure_name: '/{{ ssm_key_prefix }}/Secure'
+    secure_value: 'A secure VALue'
+    secure_updated_value: 'A secure VALue **UPDATED**'
+    list_name: '/{{ ssm_key_prefix }}/List'
+    list_value: 'one,two,three'
+    unmasked_name: '/{{ ssm_key_prefix }}/Unmasked'
+    unmasked_value: 'not-a-secret-{{ ssm_key_prefix }}'
+    overwrite_name: '/{{ ssm_key_prefix }}/Overwrite'
     simple_tag_param_description: 'This is a simple example with tags'
     simple_tag_param_updated_description: 'This is a simple example with tags (updated description)'
     simple_tag_param_value: 'A simple VALue (w/ tags)'
@@ -96,6 +104,15 @@
   - assert:
       that:
       - result is changed
+      - "result.msg == 'Check mode: would have created parameter.'"
+      - result.parameter_metadata == {}
+
+  - name: Lookup a single key - not created by check mode
+    set_fact:
+      lookup_value: "{{ lookup('amazon.aws.ssm_parameter', simple_name, on_missing='skip', **connection_args) }}"
+  - assert:
+      that:
+      - lookup_value | length == 0
 
   - name: Create key/value pair in aws parameter store
     ssm_parameter:
@@ -106,12 +123,14 @@
 
   - name: Lookup a single key
     set_fact:
-      lookup_value: "{{ lookup('amazon.aws.aws_ssm', simple_name, **connection_args) }}"
+      lookup_value: "{{ lookup('amazon.aws.ssm_parameter', simple_name, **connection_args) }}"
   - assert:
       that:
       - result is changed
+      - result.msg == 'Parameter created.'
       - lookup_value == simple_value
       - '"parameter_metadata" in result'
+      - result.parameter_metadata.arn.endswith(':parameter' + simple_name)
       - '"data_type" in result.parameter_metadata'
       - '"description" in result.parameter_metadata'
       - '"last_modified_date" in result.parameter_metadata'
@@ -148,7 +167,7 @@
 
   - name: Lookup a single key
     set_fact:
-      lookup_value: "{{ lookup('amazon.aws.aws_ssm', simple_name, **connection_args) }}"
+      lookup_value: "{{ lookup('amazon.aws.ssm_parameter', simple_name, **connection_args) }}"
   - assert:
       that:
       - result is not changed
@@ -191,7 +210,7 @@
 
   - name: Lookup a single key
     set_fact:
-      lookup_value: "{{ lookup('amazon.aws.aws_ssm', simple_name, **connection_args) }}"
+      lookup_value: "{{ lookup('amazon.aws.ssm_parameter', simple_name, **connection_args) }}"
   - assert:
       that:
       - result is changed
@@ -231,7 +250,7 @@
 
   - name: Lookup a single key
     set_fact:
-      lookup_value: "{{ lookup('amazon.aws.aws_ssm', simple_name, **connection_args) }}"
+      lookup_value: "{{ lookup('amazon.aws.ssm_parameter', simple_name, **connection_args) }}"
   - assert:
       that:
       - result is not changed
@@ -275,7 +294,7 @@
 
   - name: Lookup a single key
     set_fact:
-      lookup_value: "{{ lookup('amazon.aws.aws_ssm', simple_name, **connection_args) }}"
+      lookup_value: "{{ lookup('amazon.aws.ssm_parameter', simple_name, **connection_args) }}"
   - assert:
       that:
       - result is changed
@@ -315,7 +334,7 @@
 
   - name: Lookup a single key
     set_fact:
-      lookup_value: "{{ lookup('amazon.aws.aws_ssm', simple_name, **connection_args) }}"
+      lookup_value: "{{ lookup('amazon.aws.ssm_parameter', simple_name, **connection_args) }}"
   - assert:
       that:
       - result is not changed
@@ -360,7 +379,7 @@
 
   - name: Lookup a single key
     set_fact:
-      lookup_value: "{{ lookup('amazon.aws.aws_ssm', simple_name, **connection_args) }}"
+      lookup_value: "{{ lookup('amazon.aws.ssm_parameter', simple_name, **connection_args) }}"
   - assert:
       that:
       - result is changed
@@ -402,7 +421,7 @@
 
   - name: Lookup a single key
     set_fact:
-      lookup_value: "{{ lookup('amazon.aws.aws_ssm', simple_name, **connection_args) }}"
+      lookup_value: "{{ lookup('amazon.aws.ssm_parameter', simple_name, **connection_args) }}"
   - assert:
       that:
       - result is not changed
@@ -436,6 +455,15 @@
   - assert:
       that:
       - result is changed
+      - "result.msg == 'Check mode: would have deleted parameter.'"
+      - result.parameter_metadata == {}
+
+  - name: Lookup a single key - not deleted by check mode
+    set_fact:
+      lookup_value: "{{ lookup('amazon.aws.ssm_parameter', simple_name, **connection_args) }}"
+  - assert:
+      that:
+      - lookup_value == simple_value
 
   - name: Delete key/value pair in aws parameter store
     ssm_parameter:
@@ -445,12 +473,14 @@
 
   - name: Lookup a single (missing) key
     set_fact:
-      lookup_value: "{{ lookup('amazon.aws.aws_ssm', simple_name, **connection_args) }}"
+      lookup_value: "{{ lookup('amazon.aws.ssm_parameter', simple_name, **connection_args) }}"
     register: info_result
     ignore_errors: true
   - assert:
       that:
       - result is changed
+      - result.msg == 'Parameter deleted.'
+      - result.parameter_metadata == {}
       - info_result is failed
 
   - name: Delete key/value pair in aws parameter store - idempotency (CHECK)
@@ -462,6 +492,8 @@
   - assert:
       that:
       - result is not changed
+      - result.msg == 'Parameter does not exist.'
+      - result.parameter_metadata == {}
 
   - name: Delete key/value pair in aws parameter store - idempotency
     ssm_parameter:
@@ -472,6 +504,8 @@
   - assert:
       that:
       - result is not changed
+      - result.msg == 'Parameter does not exist.'
+      - result.parameter_metadata == {}
 
   - name: Create key/value pair in aws parameter store with no description
     ssm_parameter:
@@ -496,6 +530,76 @@
         - result is changed
         - '"description" in result.parameter_metadata'
         - result.parameter_metadata.description == simple_description
+
+  - name: Omitted description is left unchanged
+    ssm_parameter:
+      name: '{{ simple_name }}'
+      value: '{{ simple_value }}'
+    register: result
+
+  - assert:
+      that:
+        - result is not changed
+        - result.msg == 'Parameter is up to date.'
+        - result.parameter_metadata.description == simple_description
+
+  - name: Clear the description (CHECK)
+    ssm_parameter:
+      name: '{{ simple_name }}'
+      description: ''
+    register: result
+    check_mode: true
+
+  - assert:
+      that:
+        - result is changed
+        - "result.msg == 'Check mode: would have updated parameter (description).'"
+        - result.parameter_metadata.description == simple_description
+
+  - name: Clear the description
+    ssm_parameter:
+      name: '{{ simple_name }}'
+      description: ''
+    register: result
+
+  - name: Lookup a single key - value kept when the description is cleared
+    set_fact:
+      lookup_value: "{{ lookup('amazon.aws.ssm_parameter', simple_name, **connection_args) }}"
+  - assert:
+      that:
+        - result is changed
+        - result.parameter_metadata.description | default('') == ''
+        - lookup_value == simple_value
+
+  - name: Clear the description - idempotency (CHECK)
+    ssm_parameter:
+      name: '{{ simple_name }}'
+      description: ''
+    register: result
+    check_mode: true
+
+  - assert:
+      that:
+        - result is not changed
+
+  - name: Clear the description - idempotency
+    ssm_parameter:
+      name: '{{ simple_name }}'
+      description: ''
+    register: result
+
+  - assert:
+      that:
+        - result is not changed
+
+  # ============================================================
+  # Value types, overwrite_value and mask_value
+
+  - name: Value types
+    include_tasks: value_types.yml
+
+  - name: overwrite_value
+    include_tasks: overwrite.yml
 
   # ============================================================
   # Test tags - Create parameter with tags case
@@ -533,7 +637,7 @@
 
   - name: Create parameter with tags case - Ensure only tags have changed
     set_fact:
-      lookup_value: "{{ lookup('amazon.aws.aws_ssm', simple_tag_param_name, **connection_args) }}"
+      lookup_value: "{{ lookup('amazon.aws.ssm_parameter', simple_tag_param_name, **connection_args) }}"
   - assert:
       that:
       - result is changed
@@ -588,7 +692,7 @@
 
   - name: Update description only case - Ensure only description changed
     set_fact:
-      lookup_value: "{{ lookup('amazon.aws.aws_ssm', simple_tag_param_name, **connection_args) }}"
+      lookup_value: "{{ lookup('amazon.aws.ssm_parameter', simple_tag_param_name, **connection_args) }}"
   - assert:
       that:
       - result is changed
@@ -643,7 +747,7 @@
 
   - name: Add tag to existing parameter case - Ensure only tags changed
     set_fact:
-      lookup_value: "{{ lookup('amazon.aws.aws_ssm', simple_tag_param_name, **connection_args) }}"
+      lookup_value: "{{ lookup('amazon.aws.ssm_parameter', simple_tag_param_name, **connection_args) }}"
   - assert:
       that:
       - result is changed
@@ -714,7 +818,7 @@
 
   - name: Change single tag case - Lookup a tagged parameter
     set_fact:
-      lookup_value: "{{ lookup('amazon.aws.aws_ssm', simple_tag_param_name, **connection_args) }}"
+      lookup_value: "{{ lookup('amazon.aws.ssm_parameter', simple_tag_param_name, **connection_args) }}"
   - assert:
       that:
       - result is changed
@@ -785,7 +889,7 @@
 
   - name: Delete single tag case - Lookup a tagged parameter
     set_fact:
-      lookup_value: "{{ lookup('amazon.aws.aws_ssm', simple_tag_param_name, **connection_args) }}"
+      lookup_value: "{{ lookup('amazon.aws.ssm_parameter', simple_tag_param_name, **connection_args) }}"
   - assert:
       that:
       - result is changed
@@ -856,7 +960,7 @@
 
   - name: Delete single tag w/ spaces case - Lookup a tagged parameter
     set_fact:
-      lookup_value: "{{ lookup('amazon.aws.aws_ssm', simple_tag_param_name, **connection_args) }}"
+      lookup_value: "{{ lookup('amazon.aws.ssm_parameter', simple_tag_param_name, **connection_args) }}"
   - assert:
       that:
       - result is changed
@@ -927,7 +1031,7 @@
 
   - name: Add/delete/change tags case - Lookup a tagged parameter
     set_fact:
-      lookup_value: "{{ lookup('amazon.aws.aws_ssm', simple_tag_param_name, **connection_args) }}"
+      lookup_value: "{{ lookup('amazon.aws.ssm_parameter', simple_tag_param_name, **connection_args) }}"
   - assert:
       that:
       - result is changed
@@ -998,7 +1102,7 @@
 
   - name: Delete all tags case - Lookup a tagged parameter
     set_fact:
-      lookup_value: "{{ lookup('amazon.aws.aws_ssm', simple_tag_param_name, **connection_args) }}"
+      lookup_value: "{{ lookup('amazon.aws.ssm_parameter', simple_tag_param_name, **connection_args) }}"
   - assert:
       that:
       - result is changed
@@ -1076,7 +1180,7 @@
 
   - name: Add tag case (purge_tags=false) - Lookup a tagged parameter
     set_fact:
-      lookup_value: "{{ lookup('amazon.aws.aws_ssm', simple_tag_param_name, **connection_args) }}"
+      lookup_value: "{{ lookup('amazon.aws.ssm_parameter', simple_tag_param_name, **connection_args) }}"
   - assert:
       that:
       - result is changed
@@ -1154,7 +1258,7 @@
 
   - name: Add multiple tags case (purge_tags=false) - Lookup a tagged parameter
     set_fact:
-      lookup_value: "{{ lookup('amazon.aws.aws_ssm', simple_tag_param_name, **connection_args) }}"
+      lookup_value: "{{ lookup('amazon.aws.ssm_parameter', simple_tag_param_name, **connection_args) }}"
   - assert:
       that:
       - result is changed
@@ -1235,7 +1339,7 @@
 
   - name: Change tag case (purge_tags=false) - Lookup a tagged parameter
     set_fact:
-      lookup_value: "{{ lookup('amazon.aws.aws_ssm', simple_tag_param_name, **connection_args) }}"
+      lookup_value: "{{ lookup('amazon.aws.ssm_parameter', simple_tag_param_name, **connection_args) }}"
   - assert:
       that:
       - result is changed
@@ -1316,7 +1420,7 @@
 
   - name: Change multiple tags (purge_tags=false) - Lookup a tagged parameter
     set_fact:
-      lookup_value: "{{ lookup('amazon.aws.aws_ssm', simple_tag_param_name, **connection_args) }}"
+      lookup_value: "{{ lookup('amazon.aws.ssm_parameter', simple_tag_param_name, **connection_args) }}"
   - assert:
       that:
       - result is changed
@@ -1397,7 +1501,7 @@
 
   - name: Add/Change multiple tags (purge_tags=false) - Lookup a tagged parameter
     set_fact:
-      lookup_value: "{{ lookup('amazon.aws.aws_ssm', simple_tag_param_name, **connection_args) }}"
+      lookup_value: "{{ lookup('amazon.aws.ssm_parameter', simple_tag_param_name, **connection_args) }}"
   - assert:
       that:
       - result is changed
@@ -1448,7 +1552,7 @@
     check_mode: True
   - assert:
       that:
-      - result != 'changed'
+      - result is not changed
 
   - name: Empty tags dict (purge_tags=false) - Change tag
     ssm_parameter:
@@ -1476,10 +1580,10 @@
 
   - name: Empty tags dict (purge_tags=false) - Lookup a tagged parameter
     set_fact:
-      lookup_value: "{{ lookup('amazon.aws.aws_ssm', simple_tag_param_name, **connection_args) }}"
+      lookup_value: "{{ lookup('amazon.aws.ssm_parameter', simple_tag_param_name, **connection_args) }}"
   - assert:
       that:
-      - result != 'changed'
+      - result is not changed
       - lookup_value == simple_tag_param_value
       - '"parameter_metadata" in result'
       - '"data_type" in result.parameter_metadata'
@@ -1554,7 +1658,7 @@
 
   - name: No tags parameter (purge_tags=true) - Lookup a tagged parameter
     set_fact:
-      lookup_value: "{{ lookup('amazon.aws.aws_ssm', simple_tag_param_name, **connection_args) }}"
+      lookup_value: "{{ lookup('amazon.aws.ssm_parameter', simple_tag_param_name, **connection_args) }}"
   - assert:
       that:
         - result is changed
@@ -1595,3 +1699,7 @@
     with_items:
       - '{{ simple_name }}'
       - '{{ simple_tag_param_name }}'
+      - '{{ secure_name }}'
+      - '{{ list_name }}'
+      - '{{ unmasked_name }}'
+      - '{{ overwrite_name }}'

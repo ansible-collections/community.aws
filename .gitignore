@@ -291,7 +291,10 @@ dmypy.json
 [._]*.s[a-v][a-z]
 [._]*.sw[a-p]
 [._]s[a-rt-v][a-z]
-[._]ss[a-gi-z]
+# _ssm is left out so that the plugins/module_utils/_ssm/ package is not ignored.
+# rsync (used by tox) does not support "!" exceptions, so the pattern is narrowed instead.
+[._]ss[a-gi-ln-z]
+.ssm
 [._]sw[a-p]
 
 # Session
