@@ -1,0 +1,62 @@
+---
+- name: Announce teardown start
+  ansible.builtin.debug:
+    msg: "***** TESTING COMPLETE. COMMENCE TEARDOWN *****"
+
+- name: Remove the EKS clusters
+  community.aws.eks_cluster:
+    cluster_name: "{{ item }}"
+    state: absent
+    wait: true
+  loop:
+    - "{{ eks_cluster_name }}"
+    - "{{ eks_cluster_short_name }}"
+  ignore_errors: true
+
+- name: Remove the IAM role
+  amazon.aws.iam_role:
+    name: "{{ eks_cluster_role_name }}"
+    state: absent
+  ignore_errors: true
+
+- name: Create the list of all additional EKS security groups
+  ansible.builtin.set_fact:
+    additional_eks_sg:
+      - name: "{{ eks_cluster_name }}-workers-sg"
+
+- name: Set all security group rule lists to empty to remove the circular dependency
+  amazon.aws.ec2_security_group:
+    name: "{{ item.name }}"
+    description: "{{ item.description }}"
+    state: present
+    rules: []
+    rules_egress: []
+    purge_rules: true
+    purge_rules_egress: true
+    vpc_id: '{{ setup_vpc.vpc.id }}'
+  with_items: "{{ eks_security_groups }}"
+  ignore_errors: true
+
+- name: Remove the security groups
+  amazon.aws.ec2_security_group:
+    name: '{{ item.name }}'
+    state: absent
+    vpc_id: '{{ setup_vpc.vpc.id }}'
+  with_items: "{{ eks_security_groups | reverse | list + additional_eks_sg }}"
+  ignore_errors: true
+
+- name: Remove the subnets
+  amazon.aws.ec2_vpc_subnet:
+    az: '{{ aws_region }}{{ item.zone }}'
+    vpc_id: '{{ setup_vpc.vpc.id }}'
+    cidr: "{{ item.cidr }}"
+    state: absent
+  with_items: "{{ eks_subnets }}"
+  ignore_errors: true
+
+- name: Remove the VPC
+  amazon.aws.ec2_vpc_net:
+    cidr_block: "{{ vpc_cidr }}"
+    state: absent
+    name: '{{ resource_prefix }}_aws_eks'
+  ignore_errors: true

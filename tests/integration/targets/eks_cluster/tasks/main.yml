@@ -1,7 +1,5 @@
 ---
-- name: 'ecs_cluster integration tests'
-  collections:
-    - amazon.aws
+- name: 'eks_cluster integration tests'
   module_defaults:
     group/aws:
       access_key: '{{ aws_access_key }}'
@@ -9,4 +7,12 @@
       session_token: '{{ security_token | default(omit) }}'
       region: '{{ aws_region }}'
   block:
-    - include_tasks: full_test.yml
+    - ansible.builtin.include_tasks: setup.yml
+    - ansible.builtin.include_tasks: create.yml
+    - ansible.builtin.include_tasks: info.yml
+    - ansible.builtin.include_tasks: errors.yml
+    - ansible.builtin.include_tasks: tags.yml
+    - ansible.builtin.include_tasks: upgrade.yml
+    - ansible.builtin.include_tasks: delete.yml
+  always:
+    - ansible.builtin.include_tasks: cleanup.yml

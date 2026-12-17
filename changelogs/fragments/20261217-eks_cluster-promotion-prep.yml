@@ -1,0 +1,21 @@
+breaking_changes:
+  - eks_cluster - The module now returns the cluster under the new RV(cluster) key, and a RV(msg) on every run. The cluster fields are no longer returned at the top level of the result. RV(cluster) is an empty dictionary when O(state=absent), and in check mode when the cluster would have been created.
+  - eks_cluster - The module now fails when O(role_arn) differs from the role of an existing cluster. It was ignored before.
+  - eks_cluster - O(tags) is now applied to an existing cluster, and tags that are not listed are removed unless O(purge_tags=false) (https://github.com/ansible-collections/community.aws/issues/1513).
+minor_changes:
+  - eks_cluster - Refactor the module to use shared wrappers in ``module_utils/eks.py``, in preparation for its promotion to ``amazon.aws``.
+  - eks_cluster - Rename the O(name) option to O(cluster_name). The old name is kept as an alias.
+  - eks_cluster - Add the O(purge_tags) option.
+  - eks_cluster - A higher O(version) than the one of an existing cluster now upgrades the cluster. With O(wait=true) the module waits for the upgrade to finish (https://github.com/ansible-collections/community.aws/issues/2053).
+  - eks_cluster - Document every field of RV(cluster) returned by AWS, including RV(cluster.identity.oidc.issuer) (https://github.com/ansible-collections/community.aws/issues/2090).
+  - eks_cluster - The module now fails with a clear message when the cluster is being deleted or has failed and O(state=present), and waits for a cluster that is being created or updated before it deletes it.
+  - eks_cluster - Use the AWS-provided EKS waiters instead of the ones from ``amazon.aws``. A failed cluster now ends the wait at once, with the health issues AWS reports.
+  - eks_cluster - Security groups given by ID are no longer looked up in EC2.
+  - eks_cluster - The C(Region is not supported by EKS) message is replaced by the error AWS reports.
+bugfixes:
+  - eks_cluster - O(security_groups) is no longer required when O(state=present). EKS always creates a cluster security group (https://github.com/ansible-collections/community.aws/issues/1885).
+  - eks_cluster - Tag keys are no longer converted to snake_case in the returned cluster.
+  - eks_cluster - O(state=absent) with O(wait=true) in check mode no longer waits for a cluster that is not deleted.
+  - eks_cluster - Waiting for a cluster no longer ends in a traceback when the wait fails or times out.
+  - eks_cluster - O(state=absent) no longer tries to delete a cluster that is already being deleted.
+  - eks_cluster - Fix the examples, which passed a role name as O(role_arn) and an unquoted O(version).

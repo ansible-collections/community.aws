@@ -1,0 +1,74 @@
+---
+- name: Change the role of the EKS cluster
+  community.aws.eks_cluster:
+    cluster_name: "{{ eks_cluster_name }}"
+    role_arn: "{{ iam_role.iam_role.arn }}-other"
+    subnets: "{{ subnet_ids }}"
+  register: result
+  ignore_errors: true
+
+- name: Check that the role cannot be changed
+  ansible.builtin.assert:
+    that:
+      - result is failed
+      - result.msg == "Cannot update role_arn of EKS cluster " ~ eks_cluster_name ~ ". Delete the cluster and create it again instead."
+
+- name: Change the subnets of the EKS cluster
+  community.aws.eks_cluster:
+    cluster_name: "{{ eks_cluster_name }}"
+    role_arn: "{{ iam_role.iam_role.arn }}"
+    subnets: "{{ subnet_ids[:2] }}"
+  register: result
+  ignore_errors: true
+
+- name: Check that the subnets cannot be changed
+  ansible.builtin.assert:
+    that:
+      - result is failed
+      - result.msg.startswith("Cannot update subnets of EKS cluster " ~ eks_cluster_name ~ ".")
+
+- name: Add security groups to the EKS cluster
+  community.aws.eks_cluster:
+    cluster_name: "{{ eks_cluster_name }}"
+    role_arn: "{{ iam_role.iam_role.arn }}"
+    subnets: "{{ subnet_ids }}"
+    security_groups: "{{ security_group_ids }}"
+  register: result
+  ignore_errors: true
+
+- name: Check that the security groups cannot be changed
+  ansible.builtin.assert:
+    that:
+      - result is failed
+      - result.msg.startswith("Cannot update security_groups of EKS cluster " ~ eks_cluster_name ~ ".")
+
+- name: Use a security group name that does not exist
+  community.aws.eks_cluster:
+    cluster_name: "{{ eks_cluster_name }}"
+    role_arn: "{{ iam_role.iam_role.arn }}"
+    subnets: "{{ subnet_ids }}"
+    security_groups:
+      - "{{ resource_prefix }}-missing-sg"
+  register: result
+  ignore_errors: true
+
+- name: Check that the missing security group is reported
+  ansible.builtin.assert:
+    that:
+      - result is failed
+      - result.msg == "Security groups " ~ resource_prefix ~ "-missing-sg were not found in VPC " ~ setup_vpc.vpc.id ~ "."
+
+- name: Downgrade the Kubernetes version of the EKS cluster
+  community.aws.eks_cluster:
+    cluster_name: "{{ eks_cluster_name }}"
+    version: "1.10"
+    role_arn: "{{ iam_role.iam_role.arn }}"
+    subnets: "{{ subnet_ids }}"
+  register: result
+  ignore_errors: true
+
+- name: Check that the version cannot be downgraded
+  ansible.builtin.assert:
+    that:
+      - result is failed
+      - result.msg == "Cannot downgrade the Kubernetes version of EKS cluster " ~ eks_cluster_name ~ " from " ~ eks_version_old ~ " to 1.10."

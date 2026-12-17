@@ -1,8 +1,7 @@
-# Create a EKS Cluster to test Fargate Profile
-# This space was a copy by aws_eks_cluster integration test
-- name: ensure IAM instance role exists
-  iam_role:
-    name: ansible-test-aws_eks_cluster_role
+# Create an EKS cluster to test Fargate profiles in, as the eks_cluster target does.
+- name: Ensure the EKS cluster IAM role exists
+  amazon.aws.iam_role:
+    name: '{{ eks_cluster_role_name }}'
     assume_role_policy_document: '{{ lookup(''file'',''eks-trust-policy.json'') }}'
     state: present
     managed_policies:
@@ -10,8 +9,8 @@
       - AmazonEKSClusterPolicy
   register: iam_role
 
-- name: create a VPC to work in
-  ec2_vpc_net:
+- name: Create a VPC to work in
+  amazon.aws.ec2_vpc_net:
     cidr_block: "{{ vpc_cidr }}"
     state: present
     name: '{{ resource_prefix }}_aws_eks'
@@ -19,8 +18,8 @@
       Name: '{{ resource_prefix }}_aws_eks'
   register: setup_vpc
 
-- name: create subnets
-  ec2_vpc_subnet:
+- name: Create subnets
+  amazon.aws.ec2_vpc_subnet:
     az: '{{ aws_region }}{{ item.zone }}'
     tags: '{ "Name": "{{ resource_prefix }}_aws_eks-subnet-{{ item.type }}-{{ item.zone }}", "kubernetes.io/role/{{ item.tag }}": "1" }'
     vpc_id: '{{ setup_vpc.vpc.id }}'
@@ -30,7 +29,12 @@
   with_items:
     - '{{ eks_subnets }}'
 
-- name: create Internet Gateway
+- name: Set the subnet ID lists
+  ansible.builtin.set_fact:
+    private_subnet_ids: "{{ setup_subnets.results | selectattr('subnet.tags.Name', 'contains', 'private') | map(attribute='subnet.id') | list }}"
+    public_subnet_ids: "{{ setup_subnets.results | selectattr('subnet.tags.Name', 'contains', 'public') | map(attribute='subnet.id') | list }}"
+
+- name: Create an Internet Gateway
   amazon.aws.ec2_vpc_igw:
     vpc_id: '{{ setup_vpc.vpc.id }}'
     state: present
@@ -38,40 +42,40 @@
       Name: '{{ resource_prefix }}_IGW'
   register: setup_igw
 
-- name: Set up public subnet route table
-  community.aws.ec2_vpc_route_table:
+- name: Set up the public subnet route table
+  amazon.aws.ec2_vpc_route_table:
     vpc_id: '{{ setup_vpc.vpc.id }}'
     tags:
       Name: Public
-    subnets: '{{ setup_subnets.results|selectattr(''subnet.tags.Name'', ''contains'', ''public'') | map(attribute=''subnet.id'') }}'
+    subnets: '{{ public_subnet_ids }}'
     routes:
       - dest: 0.0.0.0/0
         gateway_id: '{{ setup_igw.gateway_id }}'
   register: public_route_table
 
-- name: create Natgateway
+- name: Create a NAT gateway
   amazon.aws.ec2_vpc_nat_gateway:
-    if_exist_do_not_create: yes
+    if_exist_do_not_create: true
     state: present
-    subnet_id: '{{ (setup_subnets.results|selectattr(''subnet.tags.Name'', ''contains'', ''public'') | map(attribute=''subnet.id''))[0] }}'
+    subnet_id: '{{ public_subnet_ids[0] }}'
     wait: true
     tags:
       Name: '{{ resource_prefix }}_NAT'
   register: setup_nat_gateway
 
-- name: Set up NAT-protected route table
-  community.aws.ec2_vpc_route_table:
+- name: Set up the NAT-protected route table
+  amazon.aws.ec2_vpc_route_table:
     vpc_id: '{{ setup_vpc.vpc.id }}'
     tags:
       Name: Internal
-    subnets: '{{setup_subnets.results|selectattr(''subnet.tags.Name'', ''contains'', ''private'') | map(attribute=''subnet.id'') }}'
+    subnets: '{{ private_subnet_ids }}'
     routes:
       - dest: 0.0.0.0/0
         nat_gateway_id: '{{ setup_nat_gateway.nat_gateway_id }}'
   register: nat_route_table
 
-- name: create security groups to use for EKS
-  ec2_security_group:
+- name: Create security groups to use for EKS
+  amazon.aws.ec2_security_group:
     name: '{{ item.name }}'
     description: '{{ item.description }}'
     state: present
@@ -81,8 +85,8 @@
   with_items: '{{ eks_security_groups }}'
   register: setup_security_groups
 
-- name: create EKS cluster
-  eks_cluster:
+- name: Create the EKS cluster
+  community.aws.eks_cluster:
     name: '{{ eks_cluster_name }}'
     security_groups: '{{ eks_security_groups | map(attribute=''name'') }}'
     subnets: '{{ setup_subnets.results | map(attribute=''subnet.id'') }}'
@@ -90,7 +94,7 @@
     wait: true
   register: eks_create
 
-- name: check that EKS cluster was created
-  assert:
+- name: Check that the EKS cluster was created
+  ansible.builtin.assert:
     that:
-      - eks_create.name == eks_cluster_name
+      - eks_create.cluster.name == eks_cluster_name
