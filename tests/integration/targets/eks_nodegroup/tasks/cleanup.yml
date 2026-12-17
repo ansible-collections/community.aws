@@ -1,3 +1,15 @@
+---
+- name: remove EKS nodegroups
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ item }}'
+    cluster_name: '{{ eks_cluster_name }}'
+    state: absent
+    wait: true
+  loop:
+    - '{{ eks_nodegroup_name_lt }}'
+    - '{{ eks_nodegroup_name_a }}'
+  ignore_errors: true
+
 - name: remove launch template
   ec2_launch_template:
     name: "{{ resource_prefix }}-simple"
@@ -11,10 +23,23 @@
     wait: true
   register: eks_delete
   ignore_errors: true
+
+- name: remove nodegroup IAM role
+  amazon.aws.iam_role:
+    name: 'ansible-test-{{ tiny_prefix }}-eks_nodegroup-ng'
+    state: absent
+  ignore_errors: true
+
+- name: remove cluster IAM role
+  amazon.aws.iam_role:
+    name: 'ansible-test-{{ tiny_prefix }}-eks_nodegroup-cluster'
+    state: absent
+  ignore_errors: true
 - name: create list of all additional EKS security groups
   set_fact:
     additional_eks_sg:
       - name: '{{ eks_cluster_name }}-workers-sg'
+  ignore_errors: true
 
 - name: set all security group rule lists to empty to remove circular dependency
   ec2_security_group:
@@ -39,16 +64,18 @@
 
 - name: Delete securitygroup for node access
   amazon.aws.ec2_security_group:
-    name: 'ansible-test-eks_nodegroup'
+    name: '{{ eks_ssh_sg_name }}'
     description: "SSH access"
     vpc_id: '{{ setup_vpc.vpc.id }}'
     rules: []
     state: absent
+  ignore_errors: true
 
 - name: Delete Keypair for Access to Nodegroup nodes
   amazon.aws.ec2_key:
-    name: "ansible-test-eks_nodegroup"
+    name: "{{ eks_ssh_key_name }}"
     state: absent
+  ignore_errors: true
 
 - name: remove Route Tables
   ec2_vpc_route_table:

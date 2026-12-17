@@ -1,3 +1,4 @@
+---
 # Create a EKS Cluster to test Nodegroup
 # This space was a copy by aws_eks_cluster integration test
 - name: ensure IAM instance role exists
@@ -67,7 +68,7 @@
     security_groups: '{{ eks_security_groups | map(attribute=''name'') }}'
     subnets: '{{ setup_subnets.results | map(attribute=''subnet.id'') }}'
     role_arn: '{{ iam_role.iam_role.arn }}'
-    version: 1.32
+    version: 1.33
     wait: true
   register: eks_create
 
@@ -102,7 +103,7 @@
 
 - name: Create securitygroup for node access
   amazon.aws.ec2_security_group:
-    name: 'ansible-test-eks_nodegroup'
+    name: '{{ eks_ssh_sg_name }}'
     description: "SSH access"
     vpc_id: '{{ setup_vpc.vpc.id }}'
     rules:
@@ -114,5 +115,5 @@
 
 - name: Create Keypair for Access to Nodegroup nodes
   amazon.aws.ec2_key:
-    name: "ansible-test-eks_nodegroup"
+    name: "{{ eks_ssh_key_name }}"
   register: ec2_key_eks_nodegroup

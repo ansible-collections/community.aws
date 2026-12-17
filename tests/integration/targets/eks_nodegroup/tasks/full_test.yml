@@ -1,7 +1,8 @@
+---
 # Test - Try Create Nodegroup in non existent EKS
 - name: Test - attempt to create Nodegroup in non existent eks
-  eks_nodegroup:
-    name: '{{ eks_nodegroup_name_a }}'
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_a }}'
     state: present
     cluster_name: fake_cluster
     node_role: '{{ iam_role_eks_nodegroup.iam_role.arn }}'
@@ -34,8 +35,8 @@
 # Test - Try Create Nodegroup with parameters conflict
 
 - name: Test - attempt to create Nodegroup with parameters conflict
-  eks_nodegroup:
-    name: '{{ eks_nodegroup_name_a }}'
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_a }}'
     state: present
     cluster_name: '{{ eks_cluster_name }}'
     node_role: '{{ iam_role_eks_nodegroup.iam_role.arn }}'
@@ -56,8 +57,8 @@
 ## CREATE NODEGROUP
 
 - name: create nodegroup (check mode)
-  eks_nodegroup:
-    name: '{{ eks_nodegroup_name_a }}'
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_a }}'
     state: present
     cluster_name: '{{ eks_cluster_name }}'
     node_role: '{{ iam_role_eks_nodegroup.iam_role.arn }}'
@@ -82,7 +83,7 @@
       'foo': 'bar'
     remote_access:
       ec2_ssh_key: "{{ ec2_key_eks_nodegroup.key.name }}"
-      source_sg:
+      source_security_groups:
         - "{{ securitygroup_eks_nodegroup.group_id }}"
     wait: False
   register: eks_nodegroup_result
@@ -92,10 +93,12 @@
   assert:
     that:
       - eks_nodegroup_result.changed
+      - eks_nodegroup_result.msg.startswith('Check mode: would have ')
+      - eks_nodegroup_result.nodegroup == {}
 
 - name: create nodegroup
-  eks_nodegroup:
-    name: '{{ eks_nodegroup_name_a }}'
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_a }}'
     state: present
     cluster_name: '{{ eks_cluster_name }}'
     node_role: '{{ iam_role_eks_nodegroup.iam_role.arn }}'
@@ -120,7 +123,7 @@
       'foo': 'bar'
     remote_access:
       ec2_ssh_key: "{{ ec2_key_eks_nodegroup.key.name }}"
-      source_sg:
+      source_security_groups:
         - "{{ securitygroup_eks_nodegroup.group_id }}"
     wait: True
     wait_timeout: 1500
@@ -130,10 +133,12 @@
   assert:
     that:
       - eks_nodegroup_result.changed
+      - eks_nodegroup_result.msg == 'Node group created.'
+      - eks_nodegroup_result.nodegroup.nodegroup_name == eks_nodegroup_name_a
 
 - name: create nodegroup (idempotency)(check mode)
-  eks_nodegroup:
-    name: '{{ eks_nodegroup_name_a }}'
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_a }}'
     state: present
     cluster_name: '{{ eks_cluster_name }}'
     node_role: '{{ iam_role_eks_nodegroup.iam_role.arn }}'
@@ -158,7 +163,7 @@
       'foo': 'bar'
     remote_access:
       ec2_ssh_key: "{{ ec2_key_eks_nodegroup.key.name }}"
-      source_sg:
+      source_security_groups:
         - "{{ securitygroup_eks_nodegroup.group_id }}"
     wait: True
   register: eks_nodegroup_result
@@ -170,8 +175,8 @@
       - not eks_nodegroup_result.changed
 
 - name: create nodegroup (idempotency)
-  eks_nodegroup:
-    name: '{{ eks_nodegroup_name_a }}'
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_a }}'
     state: present
     cluster_name: '{{ eks_cluster_name }}'
     node_role: '{{ iam_role_eks_nodegroup.iam_role.arn }}'
@@ -196,23 +201,23 @@
       'foo': 'bar'
     remote_access:
       ec2_ssh_key: "{{ ec2_key_eks_nodegroup.key.name }}"
-      source_sg:
+      source_security_groups:
         - "{{ securitygroup_eks_nodegroup.group_id }}"
     wait: True
   register: eks_nodegroup_result
-  check_mode: True
 
 - name: check that eks_nodegroup is not changed (idempotency)
   assert:
     that:
       - not eks_nodegroup_result.changed
+      - eks_nodegroup_result.msg == 'Node group is up to date.'
 
 #########################################################
 ## TRY UPDATE PARAMETERS
 
 - name: Test - attempt to update Nodegroup with not permited parameter (disk_size)
-  eks_nodegroup:
-    name: '{{ eks_nodegroup_name_a }}'
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_a }}'
     state: present
     cluster_name: '{{ eks_cluster_name }}'
     node_role: '{{ iam_role_eks_nodegroup.iam_role.arn }}'
@@ -228,14 +233,14 @@
       - eks_nodegroup_result is failed
 
 - name: Test - attempt to update Nodegroup with not permited parameter (instance_types)
-  eks_nodegroup:
-    name: '{{ eks_nodegroup_name_a }}'
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_a }}'
     state: present
     cluster_name: '{{ eks_cluster_name }}'
     node_role: '{{ iam_role_eks_nodegroup.iam_role.arn }}'
     subnets: '{{ setup_subnets.results | map(attribute=''subnet.id'') }}'
     wait: True
-    instance_types: ['t3.small']
+    instance_types: ['t3.large']
   ignore_errors: true
   register: eks_nodegroup_result
 
@@ -248,8 +253,8 @@
 ## UPDATE NODEGROUP
 
 - name: update nodegroup (check mode)
-  eks_nodegroup:
-    name: '{{ eks_nodegroup_name_a }}'
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_a }}'
     state: present
     cluster_name: '{{ eks_cluster_name }}'
     node_role: '{{ iam_role_eks_nodegroup.iam_role.arn }}'
@@ -274,7 +279,7 @@
       'foo': 'bar'
     remote_access:
       ec2_ssh_key: "{{ ec2_key_eks_nodegroup.key.name }}"
-      source_sg:
+      source_security_groups:
         - "{{ securitygroup_eks_nodegroup.group_id }}"
     wait: True
   register: eks_nodegroup_result
@@ -286,8 +291,8 @@
       - eks_nodegroup_result.changed
 
 - name: update nodegroup
-  eks_nodegroup:
-    name: '{{ eks_nodegroup_name_a }}'
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_a }}'
     state: present
     cluster_name: '{{ eks_cluster_name }}'
     node_role: '{{ iam_role_eks_nodegroup.iam_role.arn }}'
@@ -312,7 +317,7 @@
       'foo': 'bar'
     remote_access:
       ec2_ssh_key: "{{ ec2_key_eks_nodegroup.key.name }}"
-      source_sg:
+      source_security_groups:
         - "{{ securitygroup_eks_nodegroup.group_id }}"
     wait: True
   register: eks_nodegroup_result
@@ -323,8 +328,8 @@
       - eks_nodegroup_result.changed
 
 - name: update nodegroup (idempotency)(check mode)
-  eks_nodegroup:
-    name: '{{ eks_nodegroup_name_a }}'
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_a }}'
     state: present
     cluster_name: '{{ eks_cluster_name }}'
     node_role: '{{ iam_role_eks_nodegroup.iam_role.arn }}'
@@ -349,7 +354,7 @@
       'foo': 'bar'
     remote_access:
       ec2_ssh_key: "{{ ec2_key_eks_nodegroup.key.name }}"
-      source_sg:
+      source_security_groups:
         - "{{ securitygroup_eks_nodegroup.group_id }}"
     wait: True
   register: eks_nodegroup_result
@@ -361,8 +366,8 @@
       - not eks_nodegroup_result.changed
 
 - name: update nodegroup (idempotency)
-  eks_nodegroup:
-    name: '{{ eks_nodegroup_name_a }}'
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_a }}'
     state: present
     cluster_name: '{{ eks_cluster_name }}'
     node_role: '{{ iam_role_eks_nodegroup.iam_role.arn }}'
@@ -387,7 +392,7 @@
       'foo': 'bar'
     remote_access:
       ec2_ssh_key: "{{ ec2_key_eks_nodegroup.key.name }}"
-      source_sg:
+      source_security_groups:
         - "{{ securitygroup_eks_nodegroup.group_id }}"
     wait: True
   register: eks_nodegroup_result
@@ -399,11 +404,163 @@
 
 
 #########################################################
+## UPDATE TAGS, LABELS, AND TAINTS
+
+- name: add a tag without purging existing tags (check mode)
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_a }}'
+    cluster_name: '{{ eks_cluster_name }}'
+    tags:
+      CostCenter: 'test'
+    purge_tags: false
+  register: eks_nodegroup_result
+  check_mode: true
+
+- name: check that adding a tag would change the nodegroup
+  assert:
+    that:
+      - eks_nodegroup_result.changed
+      - eks_nodegroup_result.msg.startswith('Check mode: would have ')
+
+- name: add a tag without purging existing tags
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_a }}'
+    cluster_name: '{{ eks_cluster_name }}'
+    tags:
+      CostCenter: 'test'
+    purge_tags: false
+  register: eks_nodegroup_result
+
+- name: check that a tag was added and existing tags were preserved
+  assert:
+    that:
+      - eks_nodegroup_result.changed
+      - eks_nodegroup_result.msg == 'Node group updated.'
+      - eks_nodegroup_result.nodegroup.tags.CostCenter == 'test'
+      - eks_nodegroup_result.nodegroup.tags.foo == 'bar'
+
+- name: add a tag without purging existing tags (idempotency)
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_a }}'
+    cluster_name: '{{ eks_cluster_name }}'
+    tags:
+      CostCenter: 'test'
+    purge_tags: false
+  register: eks_nodegroup_result
+
+- name: check that the tag update is idempotent
+  assert:
+    that:
+      - not eks_nodegroup_result.changed
+      - eks_nodegroup_result.msg == 'Node group is up to date.'
+
+- name: purge old tags and remove labels and taints (check mode)
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_a }}'
+    cluster_name: '{{ eks_cluster_name }}'
+    tags:
+      CostCenter: 'test'
+    purge_tags: true
+    labels: {}
+    taints: []
+  register: eks_nodegroup_result
+  check_mode: true
+
+- name: check that purging tags and removing labels and taints would change the nodegroup
+  assert:
+    that:
+      - eks_nodegroup_result.changed
+      - eks_nodegroup_result.msg.startswith('Check mode: would have ')
+
+- name: purge old tags and remove labels and taints
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_a }}'
+    cluster_name: '{{ eks_cluster_name }}'
+    tags:
+      CostCenter: 'test'
+    purge_tags: true
+    labels: {}
+    taints: []
+  register: eks_nodegroup_result
+
+- name: check that the nodegroup tags, labels, and taints were updated
+  assert:
+    that:
+      - eks_nodegroup_result.changed
+      - "eks_nodegroup_result.nodegroup.tags == {'CostCenter': 'test'}"
+      - eks_nodegroup_result.nodegroup.labels == {}
+      - eks_nodegroup_result.nodegroup.taints == []
+
+- name: purge old tags and remove labels and taints (idempotency)
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_a }}'
+    cluster_name: '{{ eks_cluster_name }}'
+    tags:
+      CostCenter: 'test'
+    purge_tags: true
+    labels: {}
+    taints: []
+  register: eks_nodegroup_result
+
+- name: check that purging tags and removing labels and taints is idempotent
+  assert:
+    that:
+      - not eks_nodegroup_result.changed
+      - eks_nodegroup_result.msg == 'Node group is up to date.'
+
+#########################################################
+## UPDATE ONLY SCALING CONFIGURATION
+
+- name: update only desired size (check mode)
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_a }}'
+    cluster_name: '{{ eks_cluster_name }}'
+    scaling_config:
+      desired_size: 3
+  register: eks_nodegroup_result
+  check_mode: true
+
+- name: check that updating only desired size would change the nodegroup
+  assert:
+    that:
+      - eks_nodegroup_result.changed
+      - eks_nodegroup_result.msg.startswith('Check mode: would have ')
+
+- name: update only desired size
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_a }}'
+    cluster_name: '{{ eks_cluster_name }}'
+    scaling_config:
+      desired_size: 3
+  register: eks_nodegroup_result
+
+- name: check that only desired size was updated
+  assert:
+    that:
+      - eks_nodegroup_result.changed
+      - eks_nodegroup_result.msg == 'Node group updated.'
+      - eks_nodegroup_result.nodegroup.scaling_config.desired_size == 3
+
+- name: update only desired size (idempotency)
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_a }}'
+    cluster_name: '{{ eks_cluster_name }}'
+    scaling_config:
+      desired_size: 3
+  register: eks_nodegroup_result
+
+- name: check that updating only desired size is idempotent
+  assert:
+    that:
+      - not eks_nodegroup_result.changed
+      - eks_nodegroup_result.msg == 'Node group is up to date.'
+
+#########################################################
 ## DELETE NODEGROUP
 
 - name: delete nodegroup (check mode)
-  eks_nodegroup:
-    name: '{{ eks_nodegroup_name_a }}'
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_a }}'
     state: absent
     cluster_name: '{{ eks_cluster_name }}'
     node_role: '{{ iam_role_eks_nodegroup.iam_role.arn }}'
@@ -414,10 +571,12 @@
   assert:
     that:
       - eks_nodegroup_result.changed
+      - eks_nodegroup_result.msg.startswith('Check mode: would have ')
+      - eks_nodegroup_result.nodegroup == {}
 
 - name: delete nodegroup
-  eks_nodegroup:
-    name: '{{ eks_nodegroup_name_a }}'
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_a }}'
     state: absent
     cluster_name: '{{ eks_cluster_name }}'
   register: eks_nodegroup_result
@@ -426,10 +585,39 @@
   assert:
     that:
       - eks_nodegroup_result.changed
+      - eks_nodegroup_result.msg == 'Node group {{ eks_nodegroup_name_a }} deleted.'
+      - eks_nodegroup_result.nodegroup == {}
+
+- name: delete a nodegroup that was never created (check mode)
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_a }}-never-created'
+    cluster_name: '{{ eks_cluster_name }}'
+    state: absent
+  register: eks_nodegroup_result
+  check_mode: true
+
+- name: check that deleting a missing nodegroup is unchanged in check mode
+  assert:
+    that:
+      - not eks_nodegroup_result.changed
+      - eks_nodegroup_result.nodegroup == {}
+
+- name: delete a nodegroup that was never created
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_a }}-never-created'
+    cluster_name: '{{ eks_cluster_name }}'
+    state: absent
+  register: eks_nodegroup_result
+
+- name: check that deleting a missing nodegroup is unchanged
+  assert:
+    that:
+      - not eks_nodegroup_result.changed
+      - eks_nodegroup_result.nodegroup == {}
 
 - name: delete nodegroup (idempotency)(check mode)
-  eks_nodegroup:
-    name: '{{ eks_nodegroup_name_a }}'
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_a }}'
     state: absent
     cluster_name: '{{ eks_cluster_name }}'
   register: eks_nodegroup_result
@@ -441,8 +629,8 @@
       - eks_nodegroup_result is not changed
 
 - name: delete nodegroup (idempotency)
-  eks_nodegroup:
-    name: '{{ eks_nodegroup_name_a }}'
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_a }}'
     state: absent
     cluster_name: '{{ eks_cluster_name }}'
   register: eks_nodegroup_result
@@ -456,8 +644,8 @@
 ## CREATE WITH LAUCH_TEMPLATE
 
 - name: create nodegroup with Lauch Template (check mode)
-  eks_nodegroup:
-    name: '{{ eks_nodegroup_name_lt }}'
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_lt }}'
     state: present
     cluster_name: '{{ eks_cluster_name }}'
     node_role: '{{ iam_role_eks_nodegroup.iam_role.arn }}'
@@ -474,8 +662,8 @@
       - eks_nodegroup_result.changed
 
 - name: create nodegroup with Lauch Template
-  eks_nodegroup:
-    name: '{{ eks_nodegroup_name_lt }}'
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_lt }}'
     state: present
     cluster_name: '{{ eks_cluster_name }}'
     node_role: '{{ iam_role_eks_nodegroup.iam_role.arn }}'
@@ -491,8 +679,8 @@
       - eks_nodegroup_result.changed
 
 - name: create nodegroup with Lauch Template (idempotency)(check mode)
-  eks_nodegroup:
-    name: '{{ eks_nodegroup_name_lt }}'
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_lt }}'
     state: present
     cluster_name: '{{ eks_cluster_name }}'
     node_role: '{{ iam_role_eks_nodegroup.iam_role.arn }}'
@@ -509,8 +697,8 @@
       - not eks_nodegroup_result.changed
 
 - name: create nodegroup with Lauch Template (idempotency)
-  eks_nodegroup:
-    name: '{{ eks_nodegroup_name_lt }}'
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_lt }}'
     state: present
     cluster_name: '{{ eks_cluster_name }}'
     node_role: '{{ iam_role_eks_nodegroup.iam_role.arn }}'
@@ -519,7 +707,6 @@
       name: '{{ lt.template.launch_template_name }}'
     wait: True
   register: eks_nodegroup_result
-  check_mode: True
 
 - name: check that eks_nodegroup is not changed (idempotency)
   assert:
@@ -530,8 +717,8 @@
 ## DELETE NODEGROUP
 
 - name: delete launch_template nodegroup (check mode)
-  eks_nodegroup:
-    name: '{{ eks_nodegroup_name_lt }}'
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_lt }}'
     state: absent
     cluster_name: '{{ eks_cluster_name }}'
     node_role: '{{ iam_role_eks_nodegroup.iam_role.arn }}'
@@ -545,8 +732,8 @@
       - eks_nodegroup_result.changed
 
 - name: delete launch_template nodegroup
-  eks_nodegroup:
-    name: '{{ eks_nodegroup_name_lt }}'
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_lt }}'
     state: absent
     cluster_name: '{{ eks_cluster_name }}'
     wait: True
@@ -558,8 +745,8 @@
       - eks_nodegroup_result.changed
 
 - name: delete launch_template nodegroup (idempotency)(check mode)
-  eks_nodegroup:
-    name: '{{ eks_nodegroup_name_lt }}'
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_lt }}'
     state: absent
     cluster_name: '{{ eks_cluster_name }}'
     wait: True
@@ -572,8 +759,8 @@
       - eks_nodegroup_result is not changed
 
 - name: delete launch_template nodegroup (idempotency)
-  eks_nodegroup:
-    name: '{{ eks_nodegroup_name_lt }}'
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_lt }}'
     state: absent
     cluster_name: '{{ eks_cluster_name }}'
     wait: True
@@ -585,8 +772,8 @@
       - eks_nodegroup_result is not changed
 
 - name: wait for deletion of name_a nodegroup (idempotency)
-  eks_nodegroup:
-    name: '{{ eks_nodegroup_name_a }}'
+  community.aws.eks_nodegroup:
+    nodegroup_name: '{{ eks_nodegroup_name_a }}'
     state: absent
     cluster_name: '{{ eks_cluster_name }}'
     wait: True

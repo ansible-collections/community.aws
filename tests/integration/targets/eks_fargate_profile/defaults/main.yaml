@@ -2,12 +2,23 @@ eks_cluster_name: "{{ resource_prefix }}"
 eks_fargate_profile_name_a: fp-template-a
 eks_fargate_profile_name_b: fp-template-b
 
+# aws-terminator only allows iam:PassRole on roles named ansible-test-*
+eks_cluster_role_name: "ansible-test-{{ tiny_prefix }}-eks-cluster"
+eks_fargate_role_name: "ansible-test-{{ tiny_prefix }}-eks-fargate"
+
 selectors:
+  - namespace: "fp-default"
+
+# Label and tag keys in camelCase prove they are returned unchanged.
+selectors_with_labels:
+  - namespace: "fp-labels"
+    labels:
+      appName: "web"
   - namespace: "fp-default"
 
 tags:
   foo: bar
-  env: test
+  CostCenter: "1234"
 
 # VPC CIDR allocation - randomised to avoid conflicts
 vpc_cidr: 10.{{ 256 | random(seed=resource_prefix) }}.156.0/22

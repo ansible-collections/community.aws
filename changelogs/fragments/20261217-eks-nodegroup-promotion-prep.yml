@@ -1,0 +1,17 @@
+breaking_changes:
+  - eks_nodegroup - Return the managed node group under the new RV(nodegroup) key and include RV(msg) on every run. Node group fields are no longer returned at the top level.
+  - eks_nodegroup - Omit O(scaling_config), O(update_config), O(labels), or O(taints) to leave the existing value unchanged. The module no longer resets scaling to 1/2/1 or removes labels and taints when these options are omitted.
+  - eks_nodegroup - Omit O(disk_size), O(ami_type), and O(instance_types) to use the Amazon EKS defaults on creation and to leave existing immutable settings unspecified during updates. The default AMI type now follows the cluster Kubernetes version.
+minor_changes:
+  - eks_nodegroup - Refactor the module to use shared EKS API wrappers and tag handling in preparation for promotion to ``amazon.aws``.
+  - eks_nodegroup - Rename O(name) to O(nodegroup_name) and O(remote_access.source_sg) to O(remote_access.source_security_groups). The previous names remain aliases.
+  - eks_nodegroup - Document the complete managed node group returned by Amazon EKS, including health, node repair, and warm pool configuration.
+  - eks_nodegroup - Use botocore's node group waiters and wait for node group updates to complete before returning or starting another update.
+bugfixes:
+  - eks_nodegroup - Accept all current Amazon EKS AMI types, including AL2023 and Windows values, in O(ami_type).
+  - eks_nodegroup - Fix tag updates by using the correct EKS API parameter names.
+  - eks_nodegroup - Fix taint reconciliation, including taints with an omitted value, and detect changes to O(ami_type).
+  - eks_nodegroup - Return consistent results for create and check mode, report formatted deletion messages, and fail when a launch template has no ID or name.
+  - eks_nodegroup - Preserve tag and label key casing in returned node groups.
+  - eks_nodegroup - Check the current node group status before acting and stop waiting promptly when creation or deletion fails.
+  - eks_nodegroup - Fix integration test idempotency checks and clean up node groups, IAM roles, and uniquely named SSH resources.
