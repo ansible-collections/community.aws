@@ -112,6 +112,7 @@ action_groups:
     - efs_info
     - efs_tag
     - eks_cluster
+    - eks_cluster_info
     - eks_fargate_profile
     - eks_nodegroup
     - elasticache

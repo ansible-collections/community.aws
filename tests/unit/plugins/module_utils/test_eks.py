@@ -2,6 +2,7 @@
 # GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
 
 from unittest.mock import MagicMock
+from unittest.mock import patch
 
 import pytest
 
@@ -24,6 +25,107 @@ def client_error(code):
 @pytest.fixture(name="client")
 def fixture_client():
     return MagicMock()
+
+
+class TestDescribeCluster:
+    def test_found(self, client):
+        client.describe_cluster.return_value = {"cluster": {"name": CLUSTER}}
+
+        assert eks.describe_cluster(client, CLUSTER) == {"name": CLUSTER}
+        client.describe_cluster.assert_called_once_with(name=CLUSTER)
+
+    def test_missing_returns_none(self, client):
+        client.describe_cluster.side_effect = client_error("ResourceNotFoundException")
+
+        assert eks.describe_cluster(client, CLUSTER) is None
+
+    def test_other_error_raises(self, client):
+        client.describe_cluster.side_effect = client_error("AccessDeniedException")
+
+        with pytest.raises(eks.AnsibleEKSError, match=f"Failed to describe EKS cluster {CLUSTER}"):
+            eks.describe_cluster(client, CLUSTER)
+
+
+class TestListClusters:
+    def test_found(self, client):
+        paginate = client.get_paginator.return_value.paginate
+        paginate.return_value.build_full_result.return_value = {"clusters": ["a", "b"]}
+
+        assert eks.list_clusters(client) == ["a", "b"]
+        client.get_paginator.assert_called_once_with("list_clusters")
+
+    def test_error_raises(self, client):
+        paginate = client.get_paginator.return_value.paginate
+        paginate.return_value.build_full_result.side_effect = client_error("AccessDeniedException")
+
+        with pytest.raises(eks.AnsibleEKSError, match="Failed to list EKS clusters"):
+            eks.list_clusters(client)
+
+
+class TestClusterWrites:
+    def test_create(self, client):
+        client.create_cluster.return_value = {"cluster": {"status": "CREATING"}}
+
+        assert eks.create_cluster(client, CLUSTER, roleArn="role") == {"status": "CREATING"}
+        client.create_cluster.assert_called_once_with(name=CLUSTER, roleArn="role")
+
+    def test_create_error_raises(self, client):
+        client.create_cluster.side_effect = client_error("InvalidParameterException")
+
+        with pytest.raises(eks.AnsibleEKSError, match=f"Failed to create EKS cluster {CLUSTER}"):
+            eks.create_cluster(client, CLUSTER)
+
+    def test_delete(self, client):
+        assert eks.delete_cluster(client, CLUSTER) is True
+        client.delete_cluster.assert_called_once_with(name=CLUSTER)
+
+    def test_delete_missing_returns_false(self, client):
+        client.delete_cluster.side_effect = client_error("ResourceNotFoundException")
+
+        assert eks.delete_cluster(client, CLUSTER) is False
+
+    def test_delete_error_raises(self, client):
+        client.delete_cluster.side_effect = client_error("ResourceInUseException")
+
+        with pytest.raises(eks.AnsibleEKSError, match=f"Failed to delete EKS cluster {CLUSTER}"):
+            eks.delete_cluster(client, CLUSTER)
+
+    def test_update_version(self, client):
+        client.update_cluster_version.return_value = {"update": {"id": "1234"}}
+
+        assert eks.update_cluster_version(client, CLUSTER, "1.33", clientRequestToken="t") == {"id": "1234"}
+        client.update_cluster_version.assert_called_once_with(name=CLUSTER, version="1.33", clientRequestToken="t")
+
+    def test_update_version_error_raises(self, client):
+        client.update_cluster_version.side_effect = client_error("InvalidParameterException")
+
+        with pytest.raises(
+            eks.AnsibleEKSError, match=f"Failed to update the Kubernetes version of EKS cluster {CLUSTER}"
+        ):
+            eks.update_cluster_version(client, CLUSTER, "1.40")
+
+
+class TestClusterUpdateWaiter:
+    def test_success(self):
+        client = botocore.session.get_session().create_client("eks", region_name="us-east-1")
+        with patch.object(client, "describe_update", create=True) as describe_update:
+            describe_update.side_effect = [{"update": {"status": "InProgress"}}, {"update": {"status": "Successful"}}]
+            waiter = eks.get_eks_waiter(client, "cluster_update_complete")
+            waiter.wait(name=CLUSTER, updateId="1234", WaiterConfig=dict(Delay=0, MaxAttempts=3))
+
+        assert describe_update.call_count == 2
+        describe_update.assert_called_with(name=CLUSTER, updateId="1234")
+
+    @pytest.mark.parametrize("status", ["Failed", "Cancelled"])
+    def test_failure(self, status):
+        client = botocore.session.get_session().create_client("eks", region_name="us-east-1")
+        with patch.object(client, "describe_update", create=True) as describe_update:
+            describe_update.return_value = {"update": {"status": status}}
+            waiter = eks.get_eks_waiter(client, "cluster_update_complete")
+            with pytest.raises(botocore.exceptions.WaiterError, match="terminal failure state"):
+                waiter.wait(name=CLUSTER, updateId="1234", WaiterConfig=dict(Delay=0, MaxAttempts=3))
+
+        describe_update.assert_called_once()
 
 
 class TestDescribeFargateProfile:

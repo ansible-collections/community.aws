@@ -9,19 +9,28 @@ from __future__ import annotations
 import typing
 
 if typing.TYPE_CHECKING:
+    from typing import Any
     from typing import Dict
     from typing import Optional
 
 from ansible_collections.amazon.aws.plugins.module_utils.tagging import compare_aws_tags
 
 # Not intended for general re-use / re-import
+from ._eks import clusters as _clusters
 from ._eks import common as _common
 from ._eks import fargate_profiles as _fargate_profiles
 from ._eks import tags as _tags
+from ._eks import waiters as _waiters
 
 # Intended for general use / re-import
 AnsibleEKSError = _common.AnsibleEKSError
 EKSErrorHandler = _common.EKSErrorHandler
+
+describe_cluster = _clusters.describe_cluster
+list_clusters = _clusters.list_clusters
+create_cluster = _clusters.create_cluster
+delete_cluster = _clusters.delete_cluster
+update_cluster_version = _clusters.update_cluster_version
 
 describe_fargate_profile = _fargate_profiles.describe_fargate_profile
 list_fargate_profiles = _fargate_profiles.list_fargate_profiles
@@ -30,6 +39,11 @@ delete_fargate_profile = _fargate_profiles.delete_fargate_profile
 
 create_eks_tags = _tags.create_eks_tags
 delete_eks_tags = _tags.delete_eks_tags
+
+
+def get_eks_waiter(client, waiter_name: str) -> Any:
+    """Returns a waiter that botocore does not ship, see _eks/waiters.py."""
+    return _waiters.waiter_factory.get_waiter(client, waiter_name)
 
 
 def ensure_eks_tags(

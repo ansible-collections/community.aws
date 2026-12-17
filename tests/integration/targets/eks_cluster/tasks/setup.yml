@@ -1,0 +1,52 @@
+---
+- name: Ensure the EKS cluster IAM role exists
+  amazon.aws.iam_role:
+    name: '{{ eks_cluster_role_name }}'
+    assume_role_policy_document: "{{ lookup('file', 'eks-trust-policy.json') }}"
+    state: present
+    managed_policies:
+      - AmazonEKSServicePolicy
+      - AmazonEKSClusterPolicy
+  register: iam_role
+
+- name: Wait for the IAM role to propagate
+  ansible.builtin.pause:
+    seconds: 15
+  when: iam_role is changed
+
+- name: Create a VPC to work in
+  amazon.aws.ec2_vpc_net:
+    cidr_block: "{{ vpc_cidr }}"
+    state: present
+    name: '{{ resource_prefix }}_aws_eks'
+    resource_tags:
+      Name: '{{ resource_prefix }}_aws_eks'
+  register: setup_vpc
+
+- name: Create subnets
+  amazon.aws.ec2_vpc_subnet:
+    az: '{{ aws_region }}{{ item.zone }}'
+    tags:
+      Name: '{{ resource_prefix }}_aws_eks-subnet-{{ item.zone }}'
+    vpc_id: '{{ setup_vpc.vpc.id }}'
+    cidr: "{{ item.cidr }}"
+    state: present
+  register: setup_subnets
+  with_items: "{{ eks_subnets }}"
+
+- name: Create security groups to use for EKS
+  amazon.aws.ec2_security_group:
+    name: "{{ item.name }}"
+    description: "{{ item.description }}"
+    state: present
+    rules: "{{ item.rules }}"
+    rules_egress: "{{ item.rules_egress | default(omit) }}"
+    vpc_id: '{{ setup_vpc.vpc.id }}'
+  with_items: "{{ eks_security_groups }}"
+  register: setup_security_groups
+
+- name: Set the facts used by the tests
+  ansible.builtin.set_fact:
+    subnet_ids: "{{ setup_subnets.results | map(attribute='subnet.id') | list }}"
+    security_group_names: "{{ eks_security_groups | map(attribute='name') | list }}"
+    security_group_ids: "{{ setup_security_groups.results | map(attribute='group_id') | list }}"

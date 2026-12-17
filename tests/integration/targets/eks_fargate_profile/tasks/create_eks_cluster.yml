@@ -97,4 +97,4 @@
 - name: Check that the EKS cluster was created
   ansible.builtin.assert:
     that:
-      - eks_create.name == eks_cluster_name
+      - eks_create.cluster.name == eks_cluster_name

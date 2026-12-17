@@ -1,5 +1,17 @@
 eks_cluster_name: "{{ resource_prefix }}"
-eks_cluster_short_name: "{{ lookup('password', '/dev/null chars=ascii_lowercase length=5') }}"
+eks_cluster_short_name: "{{ tiny_prefix }}"
+
+# aws-terminator only allows iam:PassRole on roles named ansible-test-*
+eks_cluster_role_name: "ansible-test-{{ tiny_prefix }}-eks-cluster"
+
+# Two adjacent versions in EKS standard support. Bump them when the older one leaves standard support.
+eks_version_old: "1.35"
+eks_version_new: "1.36"
+
+# Tag keys in camelCase prove they are returned unchanged.
+eks_tags:
+  Name: "{{ resource_prefix }}"
+  CostCenter: "1234"
 
 # VPC CIDR allocation - randomised to avoid conflicts
 vpc_cidr: 10.{{ 256 | random(seed=resource_prefix) }}.224.0/22

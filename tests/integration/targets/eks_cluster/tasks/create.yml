@@ -1,0 +1,138 @@
+---
+- name: Delete an EKS cluster that does not exist - check mode
+  community.aws.eks_cluster:
+    cluster_name: "{{ eks_cluster_name }}"
+    state: absent
+  check_mode: true
+  register: result
+
+- name: Delete an EKS cluster that does not exist
+  community.aws.eks_cluster:
+    cluster_name: "{{ eks_cluster_name }}"
+    state: absent
+  register: result_real
+
+- name: Check that nothing was deleted
+  ansible.builtin.assert:
+    that:
+      - item is not changed
+      - item.msg == "EKS cluster does not exist."
+      - item.cluster == {}
+  loop:
+    - "{{ result }}"
+    - "{{ result_real }}"
+
+# The cluster is created without security groups (#1885), so EKS only attaches its own cluster security group.
+- name: Create an EKS cluster - check mode
+  community.aws.eks_cluster:
+    cluster_name: "{{ eks_cluster_name }}"
+    version: "{{ eks_version_old }}"
+    role_arn: "{{ iam_role.iam_role.arn }}"
+    subnets: "{{ subnet_ids }}"
+    tags: "{{ eks_tags }}"
+    wait: true
+  check_mode: true
+  register: result
+
+- name: Check that the EKS cluster would have been created
+  ansible.builtin.assert:
+    that:
+      - result is changed
+      - result.msg == "Check mode: would have created EKS cluster."
+      - result.cluster == {}
+
+- name: Create an EKS cluster
+  community.aws.eks_cluster:
+    cluster_name: "{{ eks_cluster_name }}"
+    version: "{{ eks_version_old }}"
+    role_arn: "{{ iam_role.iam_role.arn }}"
+    subnets: "{{ subnet_ids }}"
+    tags: "{{ eks_tags }}"
+    wait: true
+  register: eks_create
+
+- name: Check that the EKS cluster was created and is active
+  ansible.builtin.assert:
+    that:
+      - eks_create is changed
+      - eks_create.msg == "EKS cluster created."
+      - eks_create.cluster.name == eks_cluster_name
+      - eks_create.cluster.arn.startswith("arn:aws:eks:")
+      - eks_create.cluster.status == "ACTIVE"
+      - eks_create.cluster.version == eks_version_old
+      - eks_create.cluster.role_arn == iam_role.iam_role.arn
+      - eks_create.cluster.resources_vpc_config.subnet_ids | sort == subnet_ids | sort
+      - eks_create.cluster.resources_vpc_config.security_group_ids == []
+      - eks_create.cluster.resources_vpc_config.cluster_security_group_id.startswith("sg-")
+      - eks_create.cluster.resources_vpc_config.vpc_id == setup_vpc.vpc.id
+      - eks_create.cluster.certificate_authority.data != ""
+      - eks_create.cluster.endpoint.startswith("https://")
+      - eks_create.cluster.identity.oidc.issuer.startswith("https://")
+      - eks_create.cluster.tags == eks_tags
+
+- name: Create the same EKS cluster again - check mode
+  community.aws.eks_cluster:
+    name: "{{ eks_cluster_name }}"
+    version: "{{ eks_version_old }}"
+    role_arn: "{{ iam_role.iam_role.arn }}"
+    subnets: "{{ subnet_ids | reverse | list }}"
+    tags: "{{ eks_tags }}"
+    wait: true
+  check_mode: true
+  register: result
+
+- name: Create the same EKS cluster again
+  community.aws.eks_cluster:
+    name: "{{ eks_cluster_name }}"
+    version: "{{ eks_version_old }}"
+    role_arn: "{{ iam_role.iam_role.arn }}"
+    subnets: "{{ subnet_ids | reverse | list }}"
+    tags: "{{ eks_tags }}"
+    wait: true
+  register: result_real
+
+- name: Check that the EKS cluster did not change
+  ansible.builtin.assert:
+    that:
+      - item is not changed
+      - item.msg == "EKS cluster is up to date."
+      - item.cluster.arn == eks_create.cluster.arn
+      - item.cluster.tags == eks_tags
+  loop:
+    - "{{ result }}"
+    - "{{ result_real }}"
+
+# A second cluster, given security groups by name, is created without waiting and checked while it is being
+# created. It is deleted in delete.yml.
+- name: Create an EKS cluster with a short name and security groups given by name
+  community.aws.eks_cluster:
+    cluster_name: "{{ eks_cluster_short_name }}"
+    role_arn: "{{ iam_role.iam_role.arn }}"
+    subnets: "{{ subnet_ids }}"
+    security_groups: "{{ security_group_names }}"
+  register: eks_create_short
+
+- name: Check that the EKS cluster with a short name was created
+  ansible.builtin.assert:
+    that:
+      - eks_create_short is changed
+      - eks_create_short.msg == "EKS cluster created."
+      - eks_create_short.cluster.name == eks_cluster_short_name
+      - eks_create_short.cluster.status == "CREATING"
+      - eks_create_short.cluster.resources_vpc_config.security_group_ids | sort == security_group_ids | sort
+      - eks_create_short.cluster.tags == {}
+
+- name: Create the EKS cluster with a short name again, with security groups given by ID
+  community.aws.eks_cluster:
+    cluster_name: "{{ eks_cluster_short_name }}"
+    role_arn: "{{ iam_role.iam_role.arn }}"
+    subnets: "{{ subnet_ids }}"
+    security_groups: "{{ security_group_ids }}"
+  register: result
+
+- name: Check that the EKS cluster with a short name did not change
+  ansible.builtin.assert:
+    that:
+      - result is not changed
+      - result.msg == "EKS cluster is up to date."
+      - result.cluster.arn == eks_create_short.cluster.arn

@@ -1,0 +1,100 @@
+---
+- name: Add a tag to the EKS cluster without purging - check mode
+  community.aws.eks_cluster:
+    cluster_name: "{{ eks_cluster_name }}"
+    role_arn: "{{ iam_role.iam_role.arn }}"
+    subnets: "{{ subnet_ids }}"
+    tags:
+      newTag: "added"
+    purge_tags: false
+  check_mode: true
+  register: result
+
+- name: Check that the tag would have been added
+  ansible.builtin.assert:
+    that:
+      - result is changed
+      - result.msg == "Check mode: would have updated the tags of EKS cluster."
+      - result.cluster.tags == eks_tags
+
+- name: Add a tag to the EKS cluster without purging
+  community.aws.eks_cluster:
+    cluster_name: "{{ eks_cluster_name }}"
+    role_arn: "{{ iam_role.iam_role.arn }}"
+    subnets: "{{ subnet_ids }}"
+    tags:
+      newTag: "added"
+    purge_tags: false
+  register: result
+
+- name: Check that the tag was added
+  ansible.builtin.assert:
+    that:
+      - result is changed
+      - result.msg == "Updated the tags of EKS cluster."
+      - 'result.cluster.tags == eks_tags | combine({"newTag": "added"})'
+
+- name: Add the same tag again without purging
+  community.aws.eks_cluster:
+    cluster_name: "{{ eks_cluster_name }}"
+    role_arn: "{{ iam_role.iam_role.arn }}"
+    subnets: "{{ subnet_ids }}"
+    tags:
+      newTag: "added"
+    purge_tags: false
+  register: result
+
+- name: Check that the tags did not change
+  ansible.builtin.assert:
+    that:
+      - result is not changed
+      - result.msg == "EKS cluster is up to date."
+
+- name: Replace the tags of the EKS cluster - check mode
+  community.aws.eks_cluster:
+    cluster_name: "{{ eks_cluster_name }}"
+    role_arn: "{{ iam_role.iam_role.arn }}"
+    subnets: "{{ subnet_ids }}"
+    tags:
+      CostCenter: "5678"
+  check_mode: true
+  register: result
+
+- name: Check that the tags would have been replaced
+  ansible.builtin.assert:
+    that:
+      - result is changed
+      - result.msg == "Check mode: would have updated the tags of EKS cluster."
+
+- name: Replace the tags of the EKS cluster
+  community.aws.eks_cluster:
+    cluster_name: "{{ eks_cluster_name }}"
+    role_arn: "{{ iam_role.iam_role.arn }}"
+    subnets: "{{ subnet_ids }}"
+    tags:
+      CostCenter: "5678"
+  register: result
+
+- name: Replace the tags of the EKS cluster again
+  community.aws.eks_cluster:
+    cluster_name: "{{ eks_cluster_name }}"
+    role_arn: "{{ iam_role.iam_role.arn }}"
+    subnets: "{{ subnet_ids }}"
+    tags:
+      CostCenter: "5678"
+  register: result_again
+
+- name: Get the tags of the EKS cluster from AWS
+  community.aws.eks_cluster_info:
+    cluster_name: "{{ eks_cluster_name }}"
+  register: info
+
+- name: Check that the tags were replaced
+  ansible.builtin.assert:
+    that:
+      - result is changed
+      - result.msg == "Updated the tags of EKS cluster."
+      - 'result.cluster.tags == {"CostCenter": "5678"}'
+      - result_again is not changed
+      - result_again.msg == "EKS cluster is up to date."
+      - 'info.clusters[0].tags == {"CostCenter": "5678"}'

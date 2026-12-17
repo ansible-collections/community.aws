@@ -74,7 +74,7 @@
 - name: check that EKS cluster was created
   assert:
     that:
-      - eks_create.name == eks_cluster_name
+      - eks_create.cluster.name == eks_cluster_name
 
 # Dependecies to eks nodegroup
 - name: create IAM instance role

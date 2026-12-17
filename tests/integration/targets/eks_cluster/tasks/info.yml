@@ -1,0 +1,38 @@
+---
+- name: Get information about the EKS cluster
+  community.aws.eks_cluster_info:
+    cluster_name: "{{ eks_cluster_name }}"
+  register: result
+
+- name: Check the information about the EKS cluster
+  ansible.builtin.assert:
+    that:
+      - result is not changed
+      - result.clusters | length == 1
+      - result.clusters[0].arn == eks_create.cluster.arn
+      - result.clusters[0].status == "ACTIVE"
+      - result.clusters[0].identity.oidc.issuer == eks_create.cluster.identity.oidc.issuer
+      - result.clusters[0].tags == eks_tags
+
+- name: Get information about an EKS cluster that does not exist - check mode
+  community.aws.eks_cluster_info:
+    name: "{{ eks_cluster_name }}-missing"
+  check_mode: true
+  register: result
+
+- name: Check that no cluster was found
+  ansible.builtin.assert:
+    that:
+      - result is not changed
+      - result.clusters == []
+
+- name: Get information about all EKS clusters
+  community.aws.eks_cluster_info:
+  register: result
+
+- name: Check that both clusters were found
+  ansible.builtin.assert:
+    that:
+      - result is not changed
+      - eks_create.cluster.arn in result.clusters | map(attribute='arn')
+      - eks_create_short.cluster.arn in result.clusters | map(attribute='arn')
