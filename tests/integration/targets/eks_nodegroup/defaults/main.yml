@@ -1,3 +1,4 @@
+---
 eks_cluster_name: "{{ resource_prefix }}"
 eks_nodegroup_name_a: "ng-template-{{ tiny_prefix }}-a"
 eks_nodegroup_name_lt: "ng-template-{{ tiny_prefix }}-lt"
@@ -13,7 +14,9 @@ eks_subnets:
     cidr: "{{ vpc_cidr | ansible.utils.ipsubnet(24, 1) }}"
     type: public
 
-eks_nodegroup_ami_type: "AL2_x86_64"
+eks_nodegroup_ami_type: "AL2023_x86_64_STANDARD"
+eks_ssh_sg_name: "ansible-test-{{ tiny_prefix }}-eks_nodegroup-ssh"
+eks_ssh_key_name: "ansible-test-{{ tiny_prefix }}-eks_nodegroup"
 
 eks_security_groups:
   - name: "{{ eks_cluster_name }}-control-plane-sg"

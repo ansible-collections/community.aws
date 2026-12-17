@@ -26,6 +26,98 @@ def fixture_client():
     return MagicMock()
 
 
+class TestNodegroupWrappers:
+    def test_describe_found(self, client):
+        client.describe_nodegroup.return_value = {"nodegroup": {"nodegroupName": "workers"}}
+
+        assert eks.describe_nodegroup(client, CLUSTER, "workers") == {"nodegroupName": "workers"}
+        client.describe_nodegroup.assert_called_once_with(clusterName=CLUSTER, nodegroupName="workers")
+
+    def test_describe_missing_returns_none(self, client):
+        client.describe_nodegroup.side_effect = client_error("ResourceNotFoundException")
+
+        assert eks.describe_nodegroup(client, CLUSTER, "workers") is None
+
+    def test_describe_other_error_raises(self, client):
+        client.describe_nodegroup.side_effect = client_error("AccessDeniedException")
+
+        with pytest.raises(eks.AnsibleEKSError, match="Failed to describe node group workers"):
+            eks.describe_nodegroup(client, CLUSTER, "workers")
+
+    def test_create_nodegroup(self, client):
+        client.create_nodegroup.return_value = {"nodegroup": {"status": "CREATING"}}
+
+        assert eks.create_nodegroup(client, CLUSTER, "workers", tags={"CostCenter": "1"}) == {"status": "CREATING"}
+        client.create_nodegroup.assert_called_once_with(
+            clusterName=CLUSTER, nodegroupName="workers", tags={"CostCenter": "1"}
+        )
+
+    def test_create_nodegroup_error_raises(self, client):
+        client.create_nodegroup.side_effect = client_error("InvalidParameterException")
+
+        with pytest.raises(eks.AnsibleEKSError, match="Failed to create node group workers"):
+            eks.create_nodegroup(client, CLUSTER, "workers")
+
+    def test_update_nodegroup_config(self, client):
+        client.update_nodegroup_config.return_value = {"update": {"id": "update-1"}}
+
+        assert eks.update_nodegroup_config(client, CLUSTER, "workers", scalingConfig={"desiredSize": 2}) == {
+            "id": "update-1"
+        }
+        client.update_nodegroup_config.assert_called_once_with(
+            clusterName=CLUSTER, nodegroupName="workers", scalingConfig={"desiredSize": 2}
+        )
+
+    def test_update_nodegroup_config_error_raises(self, client):
+        client.update_nodegroup_config.side_effect = client_error("ResourceInUseException")
+
+        with pytest.raises(eks.AnsibleEKSError, match="Failed to update node group workers configuration"):
+            eks.update_nodegroup_config(client, CLUSTER, "workers", scalingConfig={"desiredSize": 2})
+
+    def test_update_nodegroup_version(self, client):
+        client.update_nodegroup_version.return_value = {"update": {"id": "update-2"}}
+
+        assert eks.update_nodegroup_version(client, CLUSTER, "workers", launchTemplate={"version": "2"}) == {
+            "id": "update-2"
+        }
+        client.update_nodegroup_version.assert_called_once_with(
+            clusterName=CLUSTER, nodegroupName="workers", launchTemplate={"version": "2"}
+        )
+
+    def test_update_nodegroup_version_error_raises(self, client):
+        client.update_nodegroup_version.side_effect = client_error("ResourceInUseException")
+
+        with pytest.raises(eks.AnsibleEKSError, match="Failed to update node group workers version"):
+            eks.update_nodegroup_version(client, CLUSTER, "workers", launchTemplate={"version": "2"})
+
+    def test_describe_update(self, client):
+        client.describe_update.return_value = {"update": {"status": "Successful"}}
+
+        assert eks.describe_nodegroup_update(client, CLUSTER, "workers", "update-1") == {"status": "Successful"}
+        client.describe_update.assert_called_once_with(name=CLUSTER, nodegroupName="workers", updateId="update-1")
+
+    def test_describe_update_error_raises(self, client):
+        client.describe_update.side_effect = client_error("AccessDeniedException")
+
+        with pytest.raises(eks.AnsibleEKSError, match="Failed to describe update update-1"):
+            eks.describe_nodegroup_update(client, CLUSTER, "workers", "update-1")
+
+    def test_delete_nodegroup(self, client):
+        assert eks.delete_nodegroup(client, CLUSTER, "workers") is True
+        client.delete_nodegroup.assert_called_once_with(clusterName=CLUSTER, nodegroupName="workers")
+
+    def test_delete_missing_returns_false(self, client):
+        client.delete_nodegroup.side_effect = client_error("ResourceNotFoundException")
+
+        assert eks.delete_nodegroup(client, CLUSTER, "workers") is False
+
+    def test_delete_other_error_raises(self, client):
+        client.delete_nodegroup.side_effect = client_error("AccessDeniedException")
+
+        with pytest.raises(eks.AnsibleEKSError, match="Failed to delete node group workers"):
+            eks.delete_nodegroup(client, CLUSTER, "workers")
+
+
 class TestDescribeFargateProfile:
     def test_found(self, client):
         client.describe_fargate_profile.return_value = {"fargateProfile": {"fargateProfileName": NAME}}

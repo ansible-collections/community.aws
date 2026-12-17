@@ -17,6 +17,7 @@ from ansible_collections.amazon.aws.plugins.module_utils.tagging import compare_
 # Not intended for general re-use / re-import
 from ._eks import common as _common
 from ._eks import fargate_profiles as _fargate_profiles
+from ._eks import nodegroups as _nodegroups
 from ._eks import tags as _tags
 
 # Intended for general use / re-import
@@ -27,6 +28,13 @@ describe_fargate_profile = _fargate_profiles.describe_fargate_profile
 list_fargate_profiles = _fargate_profiles.list_fargate_profiles
 create_fargate_profile = _fargate_profiles.create_fargate_profile
 delete_fargate_profile = _fargate_profiles.delete_fargate_profile
+
+describe_nodegroup = _nodegroups.describe_nodegroup
+create_nodegroup = _nodegroups.create_nodegroup
+update_nodegroup_config = _nodegroups.update_nodegroup_config
+update_nodegroup_version = _nodegroups.update_nodegroup_version
+describe_nodegroup_update = _nodegroups.describe_nodegroup_update
+delete_nodegroup = _nodegroups.delete_nodegroup
 
 create_eks_tags = _tags.create_eks_tags
 delete_eks_tags = _tags.delete_eks_tags
