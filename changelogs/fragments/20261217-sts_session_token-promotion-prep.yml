@@ -1,0 +1,5 @@
+---
+minor_changes:
+  - sts_session_token - Add support for check mode.
+  - sts_session_token - Add type hints, semantic markup and the ``attributes`` documentation, and document the full return value (``sts_creds`` is a dictionary and ``msg`` is returned).
+  - sts_session_token - Report botocore errors, including parameter validation errors, with ``fail_json_aws``, and return ``changed`` and ``sts_creds`` when the module fails.
