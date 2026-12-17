@@ -1,0 +1,12 @@
+# cluster "{{ ecs_cluster_name }}" is used for the ecs_service and ecs_task tests
+# The ecs_cluster module is tested in its own target.
+- name: create an ECS cluster
+  ecs_cluster:
+    name: "{{ ecs_cluster_name }}"
+    state: present
+  register: ecs_cluster
+
+- name: check that the ECS cluster is ready
+  assert:
+    that:
+      - ecs_cluster.cluster.status == "ACTIVE"
