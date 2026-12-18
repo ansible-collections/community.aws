@@ -39,6 +39,8 @@ options:
       - The name has up to 128 letters, numbers, hyphens, underscores, periods and forward slashes.
       - The value has up to 128 letters, numbers, hyphens, underscores, periods, at signs, forward slashes, backslashes,
         colons and spaces, and it cannot start or end with a space.
+      - With O(state=present), at most 10 attributes can be given, because a container instance has at most 10 custom
+        attributes. With O(state=absent), any number of names can be given.
     required: true
     type: list
     elements: raw
@@ -156,6 +158,10 @@ from ansible_collections.community.aws.plugins.module_utils.ecs import find_cont
 from ansible_collections.community.aws.plugins.module_utils.ecs import update_attributes
 from ansible_collections.community.aws.plugins.module_utils.modules import AnsibleCommunityAWSModule as AnsibleAWSModule
 
+# PutAttributes accepts at most 10 attributes per call, and an instance holds at most 10 custom ones, so a larger
+# request can never succeed. It is rejected before any call, rather than applied in part. Nothing is rejected for
+# state=absent, which only deletes the attributes that exist on the instance.
+MAX_ATTRIBUTES = 10
 TARGET_TYPE = "container-instance"
 # A container instance in one of these statuses is on its way out, or never made it in.
 UNUSABLE_STATUSES = ("DEREGISTERING", "REGISTRATION_FAILED")
@@ -221,6 +227,16 @@ def _describe(module) -> str:
 
 def _names(attributes: List[Dict[str, Optional[str]]]) -> str:
     return ", ".join(attribute["name"] for attribute in attributes)
+
+
+def _check_attribute_limit(module, desired: List[Dict[str, Optional[str]]]) -> None:
+    """Fail before any call when more attributes are to be set than a container instance can hold."""
+    if module.params["state"] == "present" and len(desired) > MAX_ATTRIBUTES:
+        module.fail_json(
+            changed=False,
+            msg=f"At most {MAX_ATTRIBUTES} attributes can be set on a container instance, {len(desired)} were given.",
+            attributes=[],
+        )
 
 
 def _instance_not_found(module) -> NoReturn:
@@ -302,6 +318,7 @@ def main() -> None:
         desired = _parse_attributes(module.params["attributes"])
     except ValueError as e:
         module.fail_json(changed=False, msg=str(e), attributes=[])
+    _check_attribute_limit(module, desired)
 
     try:
         client = module.client("ecs")
