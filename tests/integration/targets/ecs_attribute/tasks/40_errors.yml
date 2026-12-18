@@ -1,0 +1,64 @@
+# A cluster, or an instance, that does not exist cannot hold attributes.
+- name: Set an attribute on an EC2 instance that is not in the cluster
+  ecs_attribute:
+    cluster: "{{ ecs_cluster_name }}"
+    ec2_instance_id: i-00000000000000000
+    attributes:
+      - migrated
+  register: missing_instance_present
+  ignore_errors: true
+
+- name: Check that setting an attribute fails
+  assert:
+    that:
+      - missing_instance_present is failed
+      - missing_instance_present is not changed
+      - "'was not found' in missing_instance_present.msg"
+      - missing_instance_present.attributes == []
+
+- name: Delete an attribute from an EC2 instance that is not in the cluster
+  ecs_attribute:
+    state: absent
+    cluster: "{{ ecs_cluster_name }}"
+    ec2_instance_id: i-00000000000000000
+    attributes:
+      - migrated
+  register: missing_instance_absent
+
+- name: Check that deleting an attribute changes nothing
+  assert:
+    that:
+      - missing_instance_absent is not changed
+      - "'was not found' in missing_instance_absent.msg"
+      - missing_instance_absent.attributes == []
+
+- name: Set an attribute in a cluster that does not exist
+  ecs_attribute:
+    cluster: "{{ ecs_cluster_name_missing }}"
+    ec2_instance_id: "{{ ec2_instance_id }}"
+    attributes:
+      - migrated
+  register: missing_cluster_present
+  ignore_errors: true
+
+- name: Check that setting an attribute fails
+  assert:
+    that:
+      - missing_cluster_present is failed
+      - missing_cluster_present is not changed
+      - "'was not found' in missing_cluster_present.msg"
+
+- name: Delete an attribute in a cluster that does not exist
+  ecs_attribute:
+    state: absent
+    cluster: "{{ ecs_cluster_name_missing }}"
+    ec2_instance_id: "{{ ec2_instance_id }}"
+    attributes:
+      - migrated
+  register: missing_cluster_absent
+
+- name: Check that deleting an attribute changes nothing
+  assert:
+    that:
+      - missing_cluster_absent is not changed
+      - missing_cluster_absent.attributes == []

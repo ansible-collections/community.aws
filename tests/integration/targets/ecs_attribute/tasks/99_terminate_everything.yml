@@ -1,0 +1,84 @@
+- name: Announce teardown start
+  debug:
+    msg: "***** TESTING COMPLETE. COMMENCE TEARDOWN *****"
+
+- name: Terminate the container instance
+  amazon.aws.ec2_instance:
+    filters:
+      "tag:Name": "{{ resource_prefix }}_ecs_attribute_agent"
+      instance-state-name: [pending, running, stopping, stopped]
+    state: absent
+    wait: true
+  ignore_errors: true
+
+# The container instance is deregistered some time after its termination
+- name: Remove the cluster
+  ecs_cluster:
+    name: "{{ ecs_cluster_name }}"
+    state: absent
+  register: remove_cluster
+  until: remove_cluster is not failed
+  retries: 12
+  delay: 15
+  ignore_errors: true
+
+- name: Remove the security group
+  amazon.aws.ec2_security_group:
+    name: "{{ resource_prefix }}_ecs_attribute-sg"
+    state: absent
+  register: remove_sg
+  until: remove_sg is not failed
+  retries: 12
+  delay: 10
+  ignore_errors: true
+
+- name: Find the VPC
+  amazon.aws.ec2_vpc_net_info:
+    filters:
+      "tag:Name": "{{ resource_prefix }}_ecs_attribute"
+  register: teardown_vpc
+  ignore_errors: true
+
+- name: Remove the route table
+  amazon.aws.ec2_vpc_route_table:
+    vpc_id: "{{ teardown_vpc.vpcs[0].vpc_id }}"
+    tags:
+      Name: "{{ resource_prefix }}_ecs_attribute-rt"
+    lookup: tag
+    state: absent
+  when: teardown_vpc.vpcs | default([]) | length > 0
+  ignore_errors: true
+
+- name: Remove the internet gateway
+  amazon.aws.ec2_vpc_igw:
+    vpc_id: "{{ teardown_vpc.vpcs[0].vpc_id }}"
+    state: absent
+  when: teardown_vpc.vpcs | default([]) | length > 0
+  ignore_errors: true
+
+- name: Remove the subnet
+  amazon.aws.ec2_vpc_subnet:
+    vpc_id: "{{ teardown_vpc.vpcs[0].vpc_id }}"
+    cidr: "{{ vpc_cidr }}"
+    state: absent
+  when: teardown_vpc.vpcs | default([]) | length > 0
+  ignore_errors: true
+
+- name: Remove the VPC
+  amazon.aws.ec2_vpc_net:
+    cidr_block: "{{ vpc_cidr }}"
+    name: "{{ resource_prefix }}_ecs_attribute"
+    state: absent
+  ignore_errors: true
+
+- name: Remove the IAM instance profile
+  amazon.aws.iam_instance_profile:
+    name: "{{ ecs_instance_role_name }}"
+    state: absent
+  ignore_errors: true
+
+- name: Remove the IAM role
+  amazon.aws.iam_role:
+    name: "{{ ecs_instance_role_name }}"
+    state: absent
+  ignore_errors: true

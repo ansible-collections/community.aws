@@ -1,0 +1,10 @@
+ecs_cluster_name: "{{ resource_prefix }}"
+ecs_cluster_name_missing: "{{ resource_prefix }}-missing"
+
+# VPC CIDR allocation - randomised to avoid conflicts
+vpc_cidr: 10.{{ 256 | random(seed=resource_prefix) }}.233.0/24
+
+ecs_instance_role_name: "ansible-test-ecsInstanceRole-{{ tiny_prefix }}"
+ecs_user_data: |
+  #!/bin/bash
+  echo ECS_CLUSTER={{ ecs_cluster_name }} >> /etc/ecs/ecs.config

@@ -1,0 +1,69 @@
+# Create: one attribute with a value and one without, written in two different forms.
+- name: Set attributes in check mode
+  ecs_attribute:
+    cluster: "{{ ecs_cluster_name }}"
+    ec2_instance_id: "{{ ec2_instance_id }}"
+    attributes:
+      - flavor: test
+      - migrated
+  check_mode: true
+  register: create_check
+
+- name: Check that the attributes would be set
+  assert:
+    that:
+      - create_check is changed
+      - 'create_check.msg.startswith("Check mode: would have updated attributes flavor, migrated")'
+      - create_check.attributes | length == 1
+      - create_check.attributes[0].cluster == ecs_cluster_name
+      - create_check.attributes[0].ec2_instance_id == ec2_instance_id
+      - create_check.attributes[0].attributes | length == 2
+
+- name: Set attributes
+  ecs_attribute:
+    cluster: "{{ ecs_cluster_name }}"
+    ec2_instance_id: "{{ ec2_instance_id }}"
+    attributes:
+      - flavor: test
+      - migrated
+  register: create
+
+# The check mode run above created nothing, otherwise this run would report no change.
+- name: Check that the attributes were set
+  assert:
+    that:
+      - create is changed
+      - create.msg == "Updated attributes flavor, migrated of EC2 instance " ~ ec2_instance_id ~ " in cluster " ~ ecs_cluster_name ~ "."
+      - create.attributes[0].attributes | length == 2
+      - create.attributes[0].attributes | selectattr('name', 'equalto', 'flavor') | map(attribute='value') | list == ['test']
+      - create.attributes[0].attributes | selectattr('name', 'equalto', 'migrated') | map(attribute='value') | list == [none]
+
+- name: Set the same attributes in check mode
+  ecs_attribute:
+    cluster: "{{ ecs_cluster_name }}"
+    ec2_instance_id: "{{ ec2_instance_id }}"
+    attributes:
+      - flavor: test
+      - migrated
+  check_mode: true
+  register: create_idempotent_check
+
+- name: Set the same attributes, written as name and value
+  ecs_attribute:
+    cluster: "{{ ecs_cluster_name }}"
+    ec2_instance_id: "{{ ec2_instance_id }}"
+    attributes:
+      - name: flavor
+        value: test
+      - name: migrated
+        value:
+  register: create_idempotent
+
+- name: Check that nothing changed
+  assert:
+    that:
+      - create_idempotent_check is not changed
+      - create_idempotent_check.msg.startswith("No changes needed")
+      - create_idempotent is not changed
+      - create_idempotent.msg.startswith("No changes needed")
+      - create_idempotent.attributes == create.attributes
