@@ -157,6 +157,8 @@ from ansible_collections.community.aws.plugins.module_utils.ecs import update_at
 from ansible_collections.community.aws.plugins.module_utils.modules import AnsibleCommunityAWSModule as AnsibleAWSModule
 
 TARGET_TYPE = "container-instance"
+# A container instance in one of these statuses is on its way out, or never made it in.
+UNUSABLE_STATUSES = ("DEREGISTERING", "REGISTRATION_FAILED")
 
 
 def _parse_attributes(attributes: List[Any]) -> List[Dict[str, Optional[str]]]:
@@ -229,6 +231,17 @@ def _instance_not_found(module) -> NoReturn:
     module.fail_json(changed=False, msg=msg, attributes=[])
 
 
+def _container_instance_status_check(module, instance: Dict[str, Any]) -> None:
+    """A container instance that is being deregistered, or failed to register, cannot take attributes."""
+    status = instance.get("status")
+    if status not in UNUSABLE_STATUSES:
+        return
+    msg = f"The container instance of {_describe(module)} has status {status}."
+    if module.params["state"] == "absent":
+        module.exit_json(changed=False, msg=f"{msg} Its attributes are not touched.", attributes=[])
+    module.fail_json(changed=False, msg=msg, attributes=[])
+
+
 def ensure_present(client, module, instance: Dict[str, Any], desired: List[Dict[str, Optional[str]]]) -> NoReturn:
     cluster = module.params["cluster"]
     existing = _existing_attributes(instance, desired)
@@ -295,6 +308,7 @@ def main() -> None:
         instance = find_container_instance(client, module.params["cluster"], module.params["ec2_instance_id"])
         if instance is None:
             _instance_not_found(module)
+        _container_instance_status_check(module, instance)
         if module.params["state"] == "present":
             ensure_present(client, module, instance, desired)
         else:

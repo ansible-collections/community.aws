@@ -360,6 +360,31 @@ def test_instance_not_found_present_fails(module):
     module.warn.assert_not_called()
 
 
+@pytest.mark.parametrize("status", ["ACTIVE", "DRAINING", "REGISTERING", None])
+def test_status_check_usable(status, module):
+    assert ecs_attribute._container_instance_status_check(module, _instance(status=status)) is None
+
+
+@pytest.mark.parametrize("status", ["DEREGISTERING", "REGISTRATION_FAILED"])
+def test_status_check_unusable_present_fails(status, module):
+    result = _fail(ecs_attribute._container_instance_status_check, module, _instance(status=status))
+
+    assert result["changed"] is False
+    assert result["attributes"] == []
+    assert status in result["msg"]
+
+
+@pytest.mark.parametrize("status", ["DEREGISTERING", "REGISTRATION_FAILED"])
+def test_status_check_unusable_absent_is_unchanged(status, module):
+    module.params["state"] = "absent"
+
+    result = _run(ecs_attribute._container_instance_status_check, module, _instance(status=status))
+
+    assert result["changed"] is False
+    assert result["attributes"] == []
+    assert status in result["msg"]
+
+
 # main
 
 
@@ -421,6 +446,16 @@ def test_main_instance_not_found(m_find, state, exception, main_module):
 
     assert exc.value.kwargs["changed"] is False
     assert exc.value.kwargs["attributes"] == []
+
+
+@patch(module_name + ".find_container_instance")
+def test_main_unusable_instance(m_find, main_module):
+    main_module.params["attributes"] = ["migrated"]
+    m_find.return_value = _instance(status="DEREGISTERING")
+
+    result = _fail(ecs_attribute.main)
+
+    assert "DEREGISTERING" in result["msg"]
 
 
 @patch(module_name + ".find_container_instance")
