@@ -1,0 +1,95 @@
+# Delete: by name, whatever the value is.
+- name: Delete attributes in check mode
+  ecs_attribute:
+    state: absent
+    cluster: "{{ ecs_cluster_name }}"
+    ec2_instance_id: "{{ ec2_instance_id }}"
+    attributes:
+      - flavor: test
+      - color
+  check_mode: true
+  register: delete_check
+
+- name: Check that the deletion is reported
+  assert:
+    that:
+      - delete_check is changed
+      - 'delete_check.msg.startswith("Check mode: would have deleted attributes flavor, color")'
+      - delete_check.attributes[0].attributes == []
+
+- name: Delete attributes
+  ecs_attribute:
+    state: absent
+    cluster: "{{ ecs_cluster_name }}"
+    ec2_instance_id: "{{ ec2_instance_id }}"
+    attributes:
+      - flavor: test
+      - color
+  register: delete
+
+# The check mode run above deleted nothing, otherwise this run would report no change.
+- name: Check that the attributes were deleted, whatever their value
+  assert:
+    that:
+      - delete is changed
+      - delete.msg == "Deleted attributes flavor, color of EC2 instance " ~ ec2_instance_id ~ " in cluster " ~ ecs_cluster_name ~ "."
+      - delete.attributes[0].attributes == []
+
+- name: Delete the same attributes in check mode
+  ecs_attribute:
+    state: absent
+    cluster: "{{ ecs_cluster_name }}"
+    ec2_instance_id: "{{ ec2_instance_id }}"
+    attributes:
+      - flavor
+      - color
+  check_mode: true
+  register: delete_idempotent_check
+
+- name: Delete the same attributes
+  ecs_attribute:
+    state: absent
+    cluster: "{{ ecs_cluster_name }}"
+    ec2_instance_id: "{{ ec2_instance_id }}"
+    attributes:
+      - flavor
+      - color
+  register: delete_idempotent
+
+- name: Check that nothing changed
+  assert:
+    that:
+      - delete_idempotent_check is not changed
+      - delete_idempotent is not changed
+      - delete_idempotent.msg.startswith("No changes needed")
+      - delete_idempotent.attributes[0].attributes == []
+
+- name: Delete an attribute that was kept, next to one that never existed
+  ecs_attribute:
+    state: absent
+    cluster: "{{ ecs_cluster_name }}"
+    ec2_instance_id: "{{ ec2_instance_id }}"
+    attributes:
+      - migrated
+      - never-existed
+  register: delete_rest
+
+- name: Check that only the existing attribute was deleted
+  assert:
+    that:
+      - delete_rest is changed
+      - "'attributes migrated of' in delete_rest.msg"
+
+- name: Check that the attributes are gone
+  ecs_attribute:
+    cluster: "{{ ecs_cluster_name }}"
+    ec2_instance_id: "{{ ec2_instance_id }}"
+    attributes:
+      - migrated
+  check_mode: true
+  register: gone
+
+- name: Check that setting it again would be a change
+  assert:
+    that:
+      - gone is changed

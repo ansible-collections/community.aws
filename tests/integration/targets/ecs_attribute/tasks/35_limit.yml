@@ -1,0 +1,46 @@
+# A container instance holds at most 10 custom attributes. The module rejects a request for more than 10 up front, but
+# only AWS knows what is already on the instance, so an eleventh attribute added in a later run is rejected by AWS.
+- name: Set ten attributes
+  ecs_attribute:
+    cluster: "{{ ecs_cluster_name }}"
+    ec2_instance_id: "{{ ec2_instance_id }}"
+    attributes: "{{ 'lim0 lim1 lim2 lim3 lim4 lim5 lim6 lim7 lim8 lim9'.split() }}"
+  register: limit_ten
+
+- name: Check that the ten attributes were set
+  assert:
+    that:
+      - limit_ten is changed
+      - limit_ten.attributes[0].attributes | length == 10
+
+- name: Set an eleventh attribute
+  ecs_attribute:
+    cluster: "{{ ecs_cluster_name }}"
+    ec2_instance_id: "{{ ec2_instance_id }}"
+    attributes:
+      - lim10
+  register: limit_eleventh
+  ignore_errors: true
+
+- name: Check that AWS rejects the eleventh attribute
+  assert:
+    that:
+      - limit_eleventh is failed
+      - limit_eleventh is not changed
+      - "'AttributeLimitExceededException' in limit_eleventh.msg"
+
+# Only the attributes that exist are deleted, so the number of names given is not limited.
+- name: Delete the attributes with a list of eleven names, of which ten exist
+  ecs_attribute:
+    state: absent
+    cluster: "{{ ecs_cluster_name }}"
+    ec2_instance_id: "{{ ec2_instance_id }}"
+    attributes: "{{ 'lim0 lim1 lim2 lim3 lim4 lim5 lim6 lim7 lim8 lim9 lim10'.split() }}"
+  register: limit_delete
+
+- name: Check that the ten existing attributes were deleted
+  assert:
+    that:
+      - limit_delete is changed
+      - limit_delete.msg.startswith("Deleted attributes lim0, lim1, lim2, lim3, lim4, lim5, lim6, lim7, lim8, lim9 of")
+      - limit_delete.attributes[0].attributes == []

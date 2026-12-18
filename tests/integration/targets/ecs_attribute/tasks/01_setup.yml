@@ -1,0 +1,106 @@
+# A container instance has to be registered in a cluster to take attributes.
+- name: Create the cluster
+  ecs_cluster:
+    name: "{{ ecs_cluster_name }}"
+    state: present
+
+- name: Create an IAM role for the ECS container instance
+  amazon.aws.iam_role:
+    name: "{{ ecs_instance_role_name }}"
+    assume_role_policy_document: "{{ lookup('file', 'ec2-trust-policy.json') }}"
+    state: present
+    managed_policy:
+      - arn:aws:iam::aws:policy/service-role/AmazonEC2ContainerServiceforEC2Role
+    wait: true
+
+- name: Create an IAM instance profile for the ECS container instance
+  amazon.aws.iam_instance_profile:
+    name: "{{ ecs_instance_role_name }}"
+    role: "{{ ecs_instance_role_name }}"
+    state: present
+
+- name: Create a VPC to work in
+  amazon.aws.ec2_vpc_net:
+    cidr_block: "{{ vpc_cidr }}"
+    state: present
+    name: "{{ resource_prefix }}_ecs_attribute"
+    resource_tags:
+      Name: "{{ resource_prefix }}_ecs_attribute"
+  register: setup_vpc
+
+- name: Create a subnet
+  amazon.aws.ec2_vpc_subnet:
+    az: "{{ aws_region }}a"
+    tags:
+      Name: "{{ resource_prefix }}_ecs_attribute-subnet"
+    vpc_id: "{{ setup_vpc.vpc.id }}"
+    cidr: "{{ vpc_cidr }}"
+    state: present
+  register: setup_subnet
+
+- name: Create an internet gateway so that the ECS agent can talk to ECS
+  amazon.aws.ec2_vpc_igw:
+    vpc_id: "{{ setup_vpc.vpc.id }}"
+    state: present
+  register: setup_igw
+
+- name: Route the subnet to the internet gateway
+  amazon.aws.ec2_vpc_route_table:
+    vpc_id: "{{ setup_vpc.vpc.id }}"
+    tags:
+      Name: "{{ resource_prefix }}_ecs_attribute-rt"
+    subnets:
+      - "{{ setup_subnet.subnet.id }}"
+    routes:
+      - dest: 0.0.0.0/0
+        gateway_id: "{{ setup_igw.gateway_id }}"
+    state: present
+
+- name: Create a security group that allows no inbound traffic
+  amazon.aws.ec2_security_group:
+    name: "{{ resource_prefix }}_ecs_attribute-sg"
+    description: Created by Ansible integration tests
+    state: present
+    vpc_id: "{{ setup_vpc.vpc.id }}"
+    rules: []
+  register: setup_sg
+
+- name: Look up the ECS optimized AMIs
+  amazon.aws.ec2_ami_info:
+    owners: amazon
+    filters:
+      name: "al2023-ami-ecs-hvm-*-kernel-*-x86_64"
+      architecture: x86_64
+      state: available
+  register: ecs_amis
+
+- name: Pick the newest ECS optimized AMI
+  set_fact:
+    ecs_image_id: "{{ (ecs_amis.images | sort(attribute='creation_date') | last).image_id }}"
+
+- name: Launch a container instance
+  amazon.aws.ec2_instance:
+    instance_type: t3.micro
+    state: present
+    image_id: "{{ ecs_image_id }}"
+    wait: true
+    user_data: "{{ ecs_user_data }}"
+    instance_role: "{{ ecs_instance_role_name }}"
+    tags:
+      Name: "{{ resource_prefix }}_ecs_attribute_agent"
+    security_group: "{{ setup_sg.group_id }}"
+    vpc_subnet_id: "{{ setup_subnet.subnet.id }}"
+    network:
+      assign_public_ip: true
+  register: setup_instance
+
+- name: Wait for the container instance to register
+  ecs_cluster:
+    name: "{{ ecs_cluster_name }}"
+    state: has_instances
+    delay: 15
+    repeat: 20
+
+- name: Remember the EC2 instance ID
+  set_fact:
+    ec2_instance_id: "{{ setup_instance.instance_ids[0] }}"
