@@ -1,5 +1,4 @@
 #!/usr/bin/python
-# -*- coding: utf-8 -*-
 
 # Copyright: Ansible Project
 # GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
@@ -8,50 +7,58 @@ DOCUMENTATION = r"""
 ---
 module: ecs_attribute
 version_added: 1.0.0
-short_description: manage ecs attributes
+short_description: Manage Amazon ECS container instance attributes
 description:
-  - Create, update or delete ECS container instance attributes.
+  - Creates, updates, and deletes custom attributes of an Amazon ECS container instance.
+  - Task placement constraints and strategies can use the attributes, for example V(attribute:flavor == test).
 author:
   - Andrej Svenke (@anryko)
 options:
-    cluster:
-        description:
-            - The short name or full Amazon Resource Name (ARN) of the cluster
-              that contains the resource to apply attributes.
-        required: true
-        type: str
-    state:
-        description:
-            - The desired state of the attributes.
-        required: false
-        default: present
-        choices: ['present', 'absent']
-        type: str
-    attributes:
-        description:
-            - List of attributes.
-        required: true
-        type: list
-        elements: dict
-        suboptions:
-            name:
-                description:
-                    - The name of the attribute. Up to 128 letters (uppercase and lowercase),
-                      numbers, hyphens, underscores, and periods are allowed.
-                required: true
-                type: str
-            value:
-                description:
-                    - The value of the attribute. Up to 128 letters (uppercase and lowercase),
-                      numbers, hyphens, underscores, periods, at signs (@), forward slashes, colons,
-                      and spaces are allowed.
-                required: false
-                type: str
-    ec2_instance_id:
-        description:
-            - EC2 instance ID of ECS cluster container instance.
-        required: true
-        type: str
+  cluster:
+    description:
+      - The short name or full Amazon Resource Name (ARN) of the cluster that contains the container instance.
+    required: true
+    type: str
+  state:
+    description:
+      - The desired state of the attributes.
+      - With V(present), the attributes are created, and the value of the ones that exist is replaced when it differs.
+      - With V(absent), the attributes are deleted by name. The value is not compared.
+    default: present
+    choices: ["present", "absent"]
+    type: str
+  attributes:
+    description:
+      - The attributes to manage.
+      - Each item is one of
+        a dictionary with the keys C(name) and C(value),
+        a dictionary with a single key, which is the name of the attribute, and its value,
+        or a string, which is the name of an attribute without a value.
+      - A dictionary with only the key C(name) is not a name and value dictionary. It is the attribute called V(name),
+        with the given value. To set an attribute without a value, give C(value) as well, as V(null), or use a string.
+      - The name has up to 128 letters, numbers, hyphens, underscores, periods and forward slashes.
+      - The value has up to 128 letters, numbers, hyphens, underscores, periods, at signs, forward slashes, backslashes,
+        colons and spaces, and it cannot start or end with a space.
+    required: true
+    type: list
+    elements: raw
+  ec2_instance_id:
+    description:
+      - The ID of the EC2 instance that is registered as the container instance of the cluster.
+    required: true
+    type: str
+notes:
+  - Requires the C(ecs:ListContainerInstances), C(ecs:DescribeContainerInstances), C(ecs:PutAttributes) and
+    C(ecs:DeleteAttributes) IAM permissions.
+  - With O(state=absent), the module reports no change, and a warning, when the cluster does not exist or the EC2 instance
+    is not registered in it. With O(state=present), the module fails.
+attributes:
+  check_mode:
+    support: full
+    description: Can run in check mode and report what would change without changing the target.
+  diff_mode:
+    support: none
+    description: Does not return details on what has changed.
 extends_documentation_fragment:
   - amazon.aws.common.modules
   - amazon.aws.region.modules
@@ -64,241 +71,238 @@ EXAMPLES = r"""
 - name: Set attributes
   community.aws.ecs_attribute:
     state: present
-    cluster: test-cluster
+    cluster: "test-cluster"
     ec2_instance_id: "{{ ec2_id }}"
     attributes:
-      - flavor: test
+      - flavor: "test"
       - migrated
-  delegate_to: localhost
+
+- name: Set an attribute with the name and value keys
+  community.aws.ecs_attribute:
+    cluster: "test-cluster"
+    ec2_instance_id: "{{ ec2_id }}"
+    attributes:
+      - name: "flavor"
+        value: "production"
 
 - name: Delete attributes
   community.aws.ecs_attribute:
     state: absent
-    cluster: test-cluster
+    cluster: "test-cluster"
     ec2_instance_id: "{{ ec2_id }}"
     attributes:
-      - flavor: test
+      - flavor: "test"
       - migrated
-  delegate_to: localhost
 """
 
 RETURN = r"""
+msg:
+  description: A message describing the changes made, or the changes that would have been made in check mode.
+  returned: always
+  type: str
+  sample: "Updated attributes flavor, migrated of EC2 instance i-0123456789abcdef0 in cluster test-cluster."
 attributes:
-    description: attributes
-    type: complex
-    returned: always
-    contains:
-        cluster:
-            description: cluster name
-            type: str
-        ec2_instance_id:
-            description: ec2 instance id of ecs container instance
-            type: str
-        attributes:
-            description: list of attributes
-            type: list
-            elements: dict
-            contains:
-                name:
-                    description: name of the attribute
-                    type: str
-                value:
-                    description: value of the attribute
-                    returned: if present
-                    type: str
+  description:
+    - The requested attributes as they are on the container instance after the module ran.
+    - Empty when the container instance was not found.
+  returned: always
+  type: list
+  elements: dict
+  contains:
+    cluster:
+      description: The value of O(cluster).
+      returned: when the container instance was found
+      type: str
+      sample: "test-cluster"
+    ec2_instance_id:
+      description: The value of O(ec2_instance_id).
+      returned: when the container instance was found
+      type: str
+      sample: "i-0123456789abcdef0"
+    attributes:
+      description:
+        - The attributes named in O(attributes) that exist on the container instance.
+        - Always empty with O(state=absent).
+      returned: when the container instance was found
+      type: list
+      elements: dict
+      contains:
+        name:
+          description: The name of the attribute.
+          type: str
+          sample: "flavor"
+        value:
+          description: The value of the attribute, or V(null) when it has none.
+          type: str
+          sample: "test"
 """
+
+from typing import Any
+from typing import Dict
+from typing import List
+from typing import NoReturn
+from typing import Optional
 
 try:
     import botocore
-    from botocore.exceptions import ClientError
-    from botocore.exceptions import EndpointConnectionError
 except ImportError:
     pass  # Handled by AnsibleAWSModule
 
+from ansible_collections.amazon.aws.plugins.module_utils.exceptions import AnsibleAWSError
+
+from ansible_collections.community.aws.plugins.module_utils.ecs import delete_attributes
+from ansible_collections.community.aws.plugins.module_utils.ecs import describe_container_instances
+from ansible_collections.community.aws.plugins.module_utils.ecs import find_container_instance
+from ansible_collections.community.aws.plugins.module_utils.ecs import update_attributes
 from ansible_collections.community.aws.plugins.module_utils.modules import AnsibleCommunityAWSModule as AnsibleAWSModule
 
-
-class EcsAttributes(object):
-    """Handles ECS Cluster Attribute"""
-
-    def __init__(self, module, attributes):
-        self.module = module
-        self.attributes = attributes if self._validate_attrs(attributes) else self._parse_attrs(attributes)
-
-    def __bool__(self):
-        return bool(self.attributes)
-
-    __nonzero__ = __bool__
-
-    def __iter__(self):
-        return iter(self.attributes)
-
-    @staticmethod
-    def _validate_attrs(attrs):
-        return all(tuple(attr.keys()) in (("name", "value"), ("value", "name")) for attr in attrs)
-
-    def _parse_attrs(self, attrs):
-        attrs_parsed = []
-        for attr in attrs:
-            if isinstance(attr, dict):
-                if len(attr) != 1:
-                    self.module.fail_json(msg=f"Incorrect attribute format - {str(attr)}")
-                name, value = list(attr.items())[0]
-                attrs_parsed.append({"name": name, "value": value})
-            elif isinstance(attr, str):
-                attrs_parsed.append({"name": attr, "value": None})
-            else:
-                self.module.fail_json(msg=f"Incorrect attributes format - {str(attrs)}")
-
-        return attrs_parsed
-
-    def _setup_attr_obj(self, ecs_arn, name, value=None, skip_value=False):
-        attr_obj = {"targetType": "container-instance", "targetId": ecs_arn, "name": name}
-        if not skip_value and value is not None:
-            attr_obj["value"] = value
-
-        return attr_obj
-
-    def get_for_ecs_arn(self, ecs_arn, skip_value=False):
-        """
-        Returns list of attribute dicts ready to be passed to boto3
-        attributes put/delete methods.
-        """
-        return [self._setup_attr_obj(ecs_arn, skip_value=skip_value, **attr) for attr in self.attributes]
-
-    def diff(self, attrs):
-        """
-        Returns EcsAttributes Object containing attributes which are present
-        in self but are absent in passed attrs (EcsAttributes Object).
-        """
-        attrs_diff = [attr for attr in self.attributes if attr not in attrs]
-        return EcsAttributes(self.module, attrs_diff)
+TARGET_TYPE = "container-instance"
 
 
-class Ec2EcsInstance(object):
-    """Handle ECS Cluster Remote Operations"""
+def _parse_attributes(attributes: List[Any]) -> List[Dict[str, Optional[str]]]:
+    """Normalise the accepted forms into name/value dicts, the last of duplicated names winning.
 
-    def __init__(self, module, cluster, ec2_id):
-        self.module = module
-        self.cluster = cluster
-        self.ec2_id = ec2_id
-
-        try:
-            self.ecs = module.client("ecs")
-        except (botocore.exceptions.ClientError, botocore.exceptions.BotoCoreError) as e:
-            module.fail_json_aws(e, msg="Failed to connect to AWS")
-
-        self.ecs_arn = self._get_ecs_arn()
-
-    def _get_ecs_arn(self):
-        try:
-            ecs_instances_arns = self.ecs.list_container_instances(cluster=self.cluster)["containerInstanceArns"]
-            ec2_instances = self.ecs.describe_container_instances(
-                cluster=self.cluster, containerInstances=ecs_instances_arns
-            )["containerInstances"]
-        except (ClientError, EndpointConnectionError) as e:
-            self.module.fail_json(msg=f"Can't connect to the cluster - {str(e)}")
-
-        try:
-            ecs_arn = next(inst for inst in ec2_instances if inst["ec2InstanceId"] == self.ec2_id)[
-                "containerInstanceArn"
-            ]
-        except StopIteration:
-            self.module.fail_json(msg=f"EC2 instance Id not found in ECS cluster - {str(self.cluster)}")
-
-        return ecs_arn
-
-    def attrs_put(self, attrs):
-        """Puts attributes on ECS container instance"""
-        try:
-            self.ecs.put_attributes(cluster=self.cluster, attributes=attrs.get_for_ecs_arn(self.ecs_arn))
-        except ClientError as e:
-            self.module.fail_json(msg=str(e))
-
-    def attrs_delete(self, attrs):
-        """Deletes attributes from ECS container instance."""
-        try:
-            self.ecs.delete_attributes(
-                cluster=self.cluster, attributes=attrs.get_for_ecs_arn(self.ecs_arn, skip_value=True)
-            )
-        except ClientError as e:
-            self.module.fail_json(msg=str(e))
-
-    def attrs_get_by_name(self, attrs):
-        """
-        Returns EcsAttributes object containing attributes from ECS container instance with names
-        matching to attrs.attributes (EcsAttributes Object).
-        """
-        attr_objs = [{"targetType": "container-instance", "attributeName": attr["name"]} for attr in attrs]
-
-        try:
-            matched_ecs_targets = [
-                attr_found
-                for attr_obj in attr_objs
-                for attr_found in self.ecs.list_attributes(cluster=self.cluster, **attr_obj)["attributes"]
-            ]
-        except ClientError as e:
-            self.module.fail_json(msg=f"Can't connect to the cluster - {str(e)}")
-
-        matched_objs = [target for target in matched_ecs_targets if target["targetId"] == self.ecs_arn]
-
-        results = [{"name": match["name"], "value": match.get("value", None)} for match in matched_objs]
-
-        return EcsAttributes(self.module, results)
+    Raises ValueError for anything that is not a name, a single-key dict or a name/value dict of strings.
+    """
+    parsed: Dict[str, Optional[str]] = {}
+    for item in attributes:
+        if isinstance(item, str):
+            name, value = item, None
+        elif isinstance(item, dict) and set(item) == {"name", "value"}:
+            name, value = item["name"], item["value"]
+        elif isinstance(item, dict) and len(item) == 1:
+            ((name, value),) = item.items()
+        else:
+            raise ValueError(f"Incorrect attribute format - {item}")
+        if not isinstance(name, str) or not (value is None or isinstance(value, str)):
+            raise ValueError(f"The name and the value of an attribute must be strings - {item}")
+        parsed[name] = value
+    return [dict(name=name, value=value) for name, value in parsed.items()]
 
 
-def main():
+def _attribute_objects(
+    instance_arn: str, attributes: List[Dict[str, Optional[str]]], with_value: bool
+) -> List[Dict[str, str]]:
+    """The attributes in the API shape. DeleteAttributes ignores the value, so it is left out."""
+    objects = []
+    for attribute in attributes:
+        item = dict(targetType=TARGET_TYPE, targetId=instance_arn, name=attribute["name"])
+        if with_value and attribute["value"] is not None:
+            item["value"] = attribute["value"]
+        objects.append(item)
+    return objects
+
+
+def _existing_attributes(instance: Dict[str, Any], desired: List[Dict[str, Optional[str]]]) -> Dict[str, Optional[str]]:
+    """The attributes of the instance whose names are in desired, as {name: value}."""
+    names = {attribute["name"] for attribute in desired}
+    return {item["name"]: item.get("value") for item in instance.get("attributes", []) if item["name"] in names}
+
+
+def _result(module, attributes: List[Dict[str, Optional[str]]]) -> List[Dict[str, Any]]:
+    return [
+        dict(
+            cluster=module.params["cluster"],
+            ec2_instance_id=module.params["ec2_instance_id"],
+            attributes=attributes,
+        )
+    ]
+
+
+def _exit(module, changed: bool, msg: str, attributes: List[Dict[str, Optional[str]]]) -> NoReturn:
+    module.exit_json(changed=changed, msg=msg, attributes=_result(module, attributes))
+
+
+def _describe(module) -> str:
+    return f"EC2 instance {module.params['ec2_instance_id']} in cluster {module.params['cluster']}"
+
+
+def _names(attributes: List[Dict[str, Optional[str]]]) -> str:
+    return ", ".join(attribute["name"] for attribute in attributes)
+
+
+def _instance_not_found(module) -> NoReturn:
+    msg = f"{_describe(module)} was not found: the instance is not registered in the cluster, or the cluster does not exist."
+    if module.params["state"] == "absent":
+        module.warn(msg)
+        module.exit_json(changed=False, msg=msg, attributes=[])
+    module.fail_json(changed=False, msg=msg, attributes=[])
+
+
+def ensure_present(client, module, instance: Dict[str, Any], desired: List[Dict[str, Optional[str]]]) -> NoReturn:
+    cluster = module.params["cluster"]
+    existing = _existing_attributes(instance, desired)
+    attributes_to_put = [
+        attribute
+        for attribute in desired
+        if attribute["name"] not in existing or existing[attribute["name"]] != attribute["value"]
+    ]
+    if not attributes_to_put:
+        _exit(module, False, f"No changes needed for the attributes of {_describe(module)}.", desired)
+
+    summary = f"attributes {_names(attributes_to_put)} of {_describe(module)}"
+    if module.check_mode:
+        _exit(module, True, f"Check mode: would have updated {summary}.", desired)
+
+    update_attributes(client, cluster, _attribute_objects(instance["containerInstanceArn"], attributes_to_put, True))
+
+    # Read the instance back, so that the result is what AWS holds.
+    current = describe_container_instances(client, cluster, [instance["containerInstanceArn"]])
+    after = _existing_attributes(current[0], desired) if current else {}
+    # In the order of the request, as when nothing changes, whatever the order AWS returns them in.
+    attributes = [
+        dict(name=attribute["name"], value=after[attribute["name"]])
+        for attribute in desired
+        if attribute["name"] in after
+    ]
+    _exit(module, True, f"Updated {summary}.", attributes)
+
+
+def ensure_absent(client, module, instance: Dict[str, Any], desired: List[Dict[str, Optional[str]]]) -> NoReturn:
+    cluster = module.params["cluster"]
+    existing = _existing_attributes(instance, desired)
+    attributes_to_delete = [attribute for attribute in desired if attribute["name"] in existing]
+    if not attributes_to_delete:
+        _exit(module, False, f"No changes needed for the attributes of {_describe(module)}.", [])
+
+    summary = f"attributes {_names(attributes_to_delete)} of {_describe(module)}"
+    if module.check_mode:
+        _exit(module, True, f"Check mode: would have deleted {summary}.", [])
+
+    delete_attributes(
+        client, cluster, _attribute_objects(instance["containerInstanceArn"], attributes_to_delete, False)
+    )
+    _exit(module, True, f"Deleted {summary}.", [])
+
+
+def main() -> None:
     argument_spec = dict(
-        state=dict(required=False, default="present", choices=["present", "absent"]),
+        state=dict(default="present", choices=["present", "absent"]),
         cluster=dict(required=True, type="str"),
         ec2_instance_id=dict(required=True, type="str"),
-        attributes=dict(required=True, type="list", elements="dict"),
+        attributes=dict(required=True, type="list", elements="raw"),
     )
 
-    required_together = [["cluster", "ec2_instance_id", "attributes"]]
+    module = AnsibleAWSModule(argument_spec=argument_spec, supports_check_mode=True)
 
-    module = AnsibleAWSModule(
-        argument_spec=argument_spec,
-        supports_check_mode=True,
-        required_together=required_together,
-    )
+    try:
+        desired = _parse_attributes(module.params["attributes"])
+    except ValueError as e:
+        module.fail_json(changed=False, msg=str(e), attributes=[])
 
-    cluster = module.params["cluster"]
-    ec2_instance_id = module.params["ec2_instance_id"]
-    attributes = module.params["attributes"]
-
-    conti = Ec2EcsInstance(module, cluster, ec2_instance_id)
-    attrs = EcsAttributes(module, attributes)
-
-    results = {
-        "changed": False,
-        "attributes": [
-            {
-                "cluster": cluster,
-                "ec2_instance_id": ec2_instance_id,
-                "attributes": attributes,
-            }
-        ],
-    }
-
-    attrs_present = conti.attrs_get_by_name(attrs)
-
-    if module.params["state"] == "present":
-        attrs_diff = attrs.diff(attrs_present)
-        if not attrs_diff:
-            module.exit_json(**results)
-
-        conti.attrs_put(attrs_diff)
-        results["changed"] = True
-
-    elif module.params["state"] == "absent":
-        if not attrs_present:
-            module.exit_json(**results)
-
-        conti.attrs_delete(attrs_present)
-        results["changed"] = True
-
-    module.exit_json(**results)
+    try:
+        client = module.client("ecs")
+        instance = find_container_instance(client, module.params["cluster"], module.params["ec2_instance_id"])
+        if instance is None:
+            _instance_not_found(module)
+        if module.params["state"] == "present":
+            ensure_present(client, module, instance, desired)
+        else:
+            ensure_absent(client, module, instance, desired)
+    except (botocore.exceptions.ClientError, botocore.exceptions.BotoCoreError) as e:
+        module.fail_json_aws(e, msg="Failed to connect to AWS.")
+    except AnsibleAWSError as e:
+        module.fail_json_aws_error(e)
 
 
 if __name__ == "__main__":
