@@ -35,7 +35,7 @@ options:
         a dictionary with a single key, which is the name of the attribute, and its value,
         or a string, which is the name of an attribute without a value.
       - A dictionary with only the key C(name) is not a name and value dictionary. It is the attribute called V(name),
-        with the given value. To set an attribute without a value, give C(value) as well, as V(null), or use a string.
+        with the given value. To set an attribute without a value, give C(value) as well, as V(null), or use a string. The module warns about it.
       - The name has up to 128 letters, numbers, hyphens, underscores, periods and forward slashes.
       - The value has up to 128 letters, numbers, hyphens, underscores, periods, at signs, forward slashes, backslashes,
         colons and spaces, and it cannot start or end with a space.
@@ -188,6 +188,17 @@ def _parse_attributes(attributes: List[Any]) -> List[Dict[str, Optional[str]]]:
     return [dict(name=name, value=value) for name, value in parsed.items()]
 
 
+def _lone_name_warnings(attributes: List[Any]) -> List[str]:
+    """A warning for each dict whose only key is name: it is the attribute called name, not a name and value dict."""
+    return [
+        f"The attribute {item} is the attribute called 'name' with the value '{item['name']}', not a name and value "
+        f"dictionary. To set the attribute called '{item['name']}' without a value, add 'value' set to null, or use "
+        f"'{item['name']}' as a string."
+        for item in attributes
+        if isinstance(item, dict) and set(item) == {"name"} and isinstance(item["name"], str)
+    ]
+
+
 def _attribute_objects(
     instance_arn: str, attributes: List[Dict[str, Optional[str]]], with_value: bool
 ) -> List[Dict[str, str]]:
@@ -319,6 +330,8 @@ def main() -> None:
     except ValueError as e:
         module.fail_json(changed=False, msg=str(e), attributes=[])
     _check_attribute_limit(module, desired)
+    for warning in _lone_name_warnings(module.params["attributes"]):
+        module.warn(warning)
 
     try:
         client = module.client("ecs")

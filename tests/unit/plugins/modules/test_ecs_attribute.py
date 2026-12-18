@@ -91,6 +91,35 @@ def test_parse_attributes_single_key_named_name_is_an_attribute_called_name():
     assert ecs_attribute._parse_attributes([{"name": "foo"}]) == [_attr("name", "foo")]
 
 
+def test_lone_name_warning_names_the_attribute_and_the_value():
+    warnings = ecs_attribute._lone_name_warnings([{"name": "migrated"}])
+
+    assert len(warnings) == 1
+    assert "attribute called 'name' with the value 'migrated'" in warnings[0]
+    assert "add 'value' set to null, or use 'migrated' as a string" in warnings[0]
+
+
+def test_lone_name_warning_one_per_item():
+    assert len(ecs_attribute._lone_name_warnings([{"name": "a"}, "b", {"name": "c"}])) == 2
+
+
+@pytest.mark.parametrize(
+    "attributes",
+    [
+        [],
+        ["name"],
+        [{"flavor": "test"}],
+        [{"name": "flavor", "value": "test"}],
+        [{"name": "flavor", "value": None}],
+        [{"name": 1}],
+        [{"name": None}],
+        [5, None],
+    ],
+)
+def test_lone_name_no_warning(attributes):
+    assert ecs_attribute._lone_name_warnings(attributes) == []
+
+
 def test_parse_attributes_null_value():
     assert ecs_attribute._parse_attributes([{"flavor": None}, {"name": "x", "value": None}]) == [
         _attr("flavor"),
@@ -435,6 +464,31 @@ def test_main_parse_error(m_find, main_module):
     assert result["attributes"] == []
     assert "Incorrect attribute format" in result["msg"]
     m_find.assert_not_called()
+
+
+@patch(module_name + ".update_attributes")
+@patch(module_name + ".describe_container_instances")
+@patch(module_name + ".find_container_instance")
+def test_main_warns_about_a_lone_name_key(m_find, m_describe, m_update, main_module):
+    main_module.params["attributes"] = [{"name": "migrated"}]
+    m_find.return_value = _instance()
+    m_describe.return_value = [_instance([_attr("name", "migrated")])]
+
+    result = _run(ecs_attribute.main)
+
+    main_module.warn.assert_called_once()
+    assert "attribute called 'name' with the value 'migrated'" in main_module.warn.call_args.args[0]
+    assert result["attributes"] == _result([_attr("name", "migrated")])
+
+
+@patch(module_name + ".find_container_instance")
+def test_main_no_warning_for_the_other_forms(m_find, main_module):
+    main_module.params["attributes"] = [{"flavor": "test"}, "migrated", {"name": "color", "value": "blue"}]
+    m_find.return_value = _instance([_attr("flavor", "test"), dict(name="migrated"), _attr("color", "blue")])
+
+    _run(ecs_attribute.main)
+
+    main_module.warn.assert_not_called()
 
 
 @patch(module_name + ".update_attributes")
