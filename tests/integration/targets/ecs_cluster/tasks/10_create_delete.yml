@@ -1,0 +1,153 @@
+# Create ladder: check mode -> real -> idempotent check mode -> idempotent real
+- name: Create a cluster in check mode
+  ecs_cluster:
+    name: "{{ ecs_cluster_name }}"
+    state: present
+  check_mode: true
+  register: create_check
+
+- name: Check that a cluster would be created
+  assert:
+    that:
+      - create_check is changed
+      - 'create_check.msg.startswith("Check mode: would have created cluster")'
+      - create_check.cluster.clusterName == ecs_cluster_name
+
+- name: Check that the cluster was not created
+  ecs_cluster:
+    name: "{{ ecs_cluster_name }}"
+    state: absent
+  check_mode: true
+  register: not_created
+
+- name: Check that there is nothing to delete
+  assert:
+    that:
+      - not_created is not changed
+      - not_created.cluster == {}
+
+- name: Create a cluster
+  ecs_cluster:
+    name: "{{ ecs_cluster_name }}"
+    state: present
+  register: create
+
+- name: Check the created cluster
+  assert:
+    that:
+      - create is changed
+      - create.msg == "Created cluster " ~ ecs_cluster_name ~ "."
+      - create.cluster.clusterName == ecs_cluster_name
+      - create.cluster.clusterArn is defined
+      - create.cluster.status == "ACTIVE"
+      - create.cluster.registeredContainerInstancesCount == 0
+      - create.cluster.capacityProviders == []
+      - create.cluster.defaultCapacityProviderStrategy == []
+      - create.cluster.tags == {}
+
+- name: Create the cluster again in check mode
+  ecs_cluster:
+    name: "{{ ecs_cluster_name }}"
+    state: present
+  check_mode: true
+  register: create_idempotent_check
+
+- name: Create the cluster again
+  ecs_cluster:
+    name: "{{ ecs_cluster_name }}"
+    state: present
+  register: create_idempotent
+
+- name: Check that nothing changed
+  assert:
+    that:
+      - create_idempotent_check is not changed
+      - create_idempotent is not changed
+      - create_idempotent.msg == "No changes needed for cluster " ~ ecs_cluster_name ~ "."
+      - create_idempotent.cluster.clusterArn == create.cluster.clusterArn
+
+# Delete ladder: check mode -> real -> idempotent check mode -> idempotent real
+- name: Delete the cluster in check mode
+  ecs_cluster:
+    name: "{{ ecs_cluster_name }}"
+    state: absent
+  check_mode: true
+  register: delete_check
+
+- name: Check that the cluster would be deleted
+  assert:
+    that:
+      - delete_check is changed
+      - 'delete_check.msg.startswith("Check mode: would have deleted cluster")'
+      - delete_check.cluster.status == "ACTIVE"
+
+- name: Delete the cluster
+  ecs_cluster:
+    name: "{{ ecs_cluster_name }}"
+    state: absent
+  register: delete
+
+- name: Check that the state before the deletion is returned
+  assert:
+    that:
+      - delete is changed
+      - delete.msg == "Deleted cluster " ~ ecs_cluster_name ~ "."
+      - delete.cluster.clusterArn == create.cluster.clusterArn
+      - delete.cluster.status == "ACTIVE"
+
+- name: Delete the cluster again in check mode
+  ecs_cluster:
+    name: "{{ ecs_cluster_name }}"
+    state: absent
+  check_mode: true
+  register: delete_idempotent_check
+
+- name: Delete the cluster again
+  ecs_cluster:
+    name: "{{ ecs_cluster_name }}"
+    state: absent
+  register: delete_idempotent
+
+- name: Check that nothing changed
+  assert:
+    that:
+      - delete_idempotent_check is not changed
+      - delete_idempotent is not changed
+      - delete_idempotent.cluster is defined
+
+- name: Delete a cluster that never existed
+  ecs_cluster:
+    name: "{{ ecs_cluster_name_missing }}"
+    state: absent
+  register: delete_missing
+
+- name: Check that deleting a missing cluster is a no-op
+  assert:
+    that:
+      - delete_missing is not changed
+      - delete_missing.cluster == {}
+      - delete_missing.msg == "Cluster " ~ ecs_cluster_name_missing ~ " does not exist."
+
+# An INACTIVE cluster can be created again with the same name
+- name: Create the deleted cluster again
+  ecs_cluster:
+    name: "{{ ecs_cluster_name }}"
+    state: present
+  register: recreate
+
+- name: Check that the cluster is active again
+  assert:
+    that:
+      - recreate is changed
+      - recreate.cluster.status == "ACTIVE"
+
+- name: Create the cluster again once it is active
+  ecs_cluster:
+    name: "{{ ecs_cluster_name }}"
+    state: present
+  register: recreate_idempotent
+
+- name: Check that nothing changed
+  assert:
+    that:
+      - recreate_idempotent is not changed

@@ -1,0 +1,89 @@
+# Modify: replace a value and add an attribute.
+- name: Change a value and add an attribute in check mode
+  ecs_attribute:
+    cluster: "{{ ecs_cluster_name }}"
+    ec2_instance_id: "{{ ec2_instance_id }}"
+    attributes:
+      - flavor: production
+      - color: blue
+  check_mode: true
+  register: modify_check
+
+- name: Check that the change is reported
+  assert:
+    that:
+      - modify_check is changed
+      - 'modify_check.msg.startswith("Check mode: would have updated attributes flavor, color")'
+
+- name: Change a value and add an attribute
+  ecs_attribute:
+    cluster: "{{ ecs_cluster_name }}"
+    ec2_instance_id: "{{ ec2_instance_id }}"
+    attributes:
+      - flavor: production
+      - color: blue
+  register: modify
+
+- name: Check that the value was replaced and the attribute added
+  assert:
+    that:
+      - modify is changed
+      - modify.attributes[0].attributes | selectattr('name', 'equalto', 'flavor') | map(attribute='value') | list == ['production']
+      - modify.attributes[0].attributes | selectattr('name', 'equalto', 'color') | map(attribute='value') | list == ['blue']
+
+- name: Change the same values in check mode
+  ecs_attribute:
+    cluster: "{{ ecs_cluster_name }}"
+    ec2_instance_id: "{{ ec2_instance_id }}"
+    attributes:
+      - flavor: production
+      - color: blue
+  check_mode: true
+  register: modify_idempotent_check
+
+- name: Change the same values
+  ecs_attribute:
+    cluster: "{{ ecs_cluster_name }}"
+    ec2_instance_id: "{{ ec2_instance_id }}"
+    attributes:
+      - flavor: production
+      - color: blue
+  register: modify_idempotent
+
+- name: Check that nothing changed
+  assert:
+    that:
+      - modify_idempotent_check is not changed
+      - modify_idempotent is not changed
+      - modify_idempotent.attributes == modify.attributes
+
+- name: Set more than 10 attributes
+  ecs_attribute:
+    cluster: "{{ ecs_cluster_name }}"
+    ec2_instance_id: "{{ ec2_instance_id }}"
+    attributes: "{{ 'a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10'.split() }}"
+  register: too_many
+  ignore_errors: true
+
+- name: Check that the request is rejected before anything is changed
+  assert:
+    that:
+      - too_many is failed
+      - too_many is not changed
+      - "'At most 10 attributes' in too_many.msg"
+      - too_many.attributes == []
+
+- name: Set an attribute that is not a string
+  ecs_attribute:
+    cluster: "{{ ecs_cluster_name }}"
+    ec2_instance_id: "{{ ec2_instance_id }}"
+    attributes:
+      - flavor: 1
+  register: not_a_string
+  ignore_errors: true
+
+- name: Check that the request is rejected
+  assert:
+    that:
+      - not_a_string is failed
+      - "'must be strings' in not_a_string.msg"

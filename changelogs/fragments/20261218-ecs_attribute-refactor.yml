@@ -1,0 +1,16 @@
+minor_changes:
+  - ecs_attribute - Move the ECS container instance API calls into ``module_utils/ecs.py`` and use the ``AWSErrorHandler`` error handling pattern.
+  - ecs_attribute - Add type hints, semantic markup and a complete ``RETURN`` block.
+  - ecs_attribute - Always return a ``msg`` describing the changes made, or the changes that would have been made in check mode.
+  - ecs_attribute - The ``attributes`` returned are now the requested attributes as they are on the container instance after the module ran, instead of the input as given.
+  - ecs_attribute - Fail with a clear message when the container instance is being deregistered or failed to register, instead of attempting the change.
+  - ecs_attribute - Remove the ``required_together`` option check, which had no effect because the options are all required.
+  - ecs_attribute - Warn when an attribute is given as a dictionary whose only key is ``name``, which is the attribute called ``name`` and not a name and value dictionary.
+bugfixes:
+  - ecs_attribute - Fix check mode creating and deleting attributes.
+  - ecs_attribute - Fix the attributes given as a plain name, as in the documented example, being rejected as invalid dictionaries.
+  - ecs_attribute - Fix the module finding no attribute, and so changing it on every run, when more than 100 container instances of the cluster had an attribute of that name.
+  - ecs_attribute - Fix the container instance not being found in a cluster with more than 100 container instances, or failing for an empty cluster.
+  - ecs_attribute - Fail with a clear message, before changing anything, when more than 10 attributes are given with ``state=present``. Any number of names can be given with ``state=absent``.
+  - ecs_attribute - Do not fail with ``state=absent`` when the cluster or the EC2 instance does not exist. A warning is issued and no change is reported.
+  - ecs_attribute - Report AWS errors with the exception details instead of the bare error text.

@@ -1,0 +1,19 @@
+---
+- name: 'ecs_attribute integration tests'
+  module_defaults:
+    group/aws:
+      access_key: '{{ aws_access_key }}'
+      secret_key: '{{ aws_secret_key }}'
+      session_token: '{{ security_token | default(omit) }}'
+      region: '{{ aws_region }}'
+
+  block:
+    - include_tasks: 01_setup.yml
+    - include_tasks: 10_create.yml
+    - include_tasks: 20_modify.yml
+    - include_tasks: 30_delete.yml
+    - include_tasks: 35_limit.yml
+    - include_tasks: 40_errors.yml
+
+  always:
+    - include_tasks: 99_terminate_everything.yml
