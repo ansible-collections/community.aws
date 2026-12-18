@@ -126,6 +126,37 @@ def test_parse_attributes_non_string(item):
         ecs_attribute._parse_attributes([item])
 
 
+def test_parse_attributes_ten_are_accepted():
+    assert len(ecs_attribute._parse_attributes([f"attr{i}" for i in range(10)])) == 10
+
+
+def test_parse_attributes_does_not_limit_the_number():
+    assert len(ecs_attribute._parse_attributes([f"attr{i}" for i in range(12)])) == 12
+
+
+def test_limit_present_more_than_ten_fails(module):
+    desired = ecs_attribute._parse_attributes([f"attr{i}" for i in range(11)])
+
+    result = _fail(ecs_attribute._check_attribute_limit, module, desired)
+
+    assert result == dict(
+        changed=False, msg="At most 10 attributes can be set on a container instance, 11 were given.", attributes=[]
+    )
+
+
+def test_limit_present_ten_is_accepted(module):
+    desired = ecs_attribute._parse_attributes([f"attr{i}" for i in range(10)])
+
+    assert ecs_attribute._check_attribute_limit(module, desired) is None
+
+
+def test_limit_absent_is_not_applied(module):
+    module.params["state"] = "absent"
+    desired = ecs_attribute._parse_attributes([f"attr{i}" for i in range(12)])
+
+    assert ecs_attribute._check_attribute_limit(module, desired) is None
+
+
 def test_parse_attributes_duplicates_count_once():
     assert len(ecs_attribute._parse_attributes([{"a": "1"}] * 12)) == 1
 
@@ -446,6 +477,33 @@ def test_main_instance_not_found(m_find, state, exception, main_module):
 
     assert exc.value.kwargs["changed"] is False
     assert exc.value.kwargs["attributes"] == []
+
+
+@patch(module_name + ".update_attributes")
+@patch(module_name + ".find_container_instance")
+def test_main_present_more_than_ten_fails_before_any_call(m_find, m_update, main_module):
+    main_module.params["attributes"] = [f"attr{i}" for i in range(11)]
+
+    result = _fail(ecs_attribute.main)
+
+    assert "At most 10 attributes" in result["msg"]
+    m_find.assert_not_called()
+    m_update.assert_not_called()
+
+
+@patch(module_name + ".delete_attributes")
+@patch(module_name + ".find_container_instance")
+def test_main_absent_deletes_the_existing_ones_of_a_long_list(m_find, m_delete, main_module):
+    main_module.params["state"] = "absent"
+    main_module.params["attributes"] = [f"attr{i}" for i in range(12)]
+    m_find.return_value = _instance([dict(name="attr3"), dict(name="attr11")])
+
+    result = _run(ecs_attribute.main)
+
+    assert result["changed"] is True
+    assert result["msg"] == f"Deleted attributes attr3, attr11 of {SUBJECT}."
+    m_delete.assert_called_once()
+    assert [item["name"] for item in m_delete.call_args.args[2]] == ["attr3", "attr11"]
 
 
 @patch(module_name + ".find_container_instance")
