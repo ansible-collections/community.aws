@@ -1,0 +1,204 @@
+- name: Add capacity providers and a strategy in check mode
+  ecs_cluster:
+    name: "{{ ecs_cluster_name }}"
+    state: present
+    capacity_providers:
+      - FARGATE
+      - FARGATE_SPOT
+    capacity_provider_strategy:
+      - capacity_provider: FARGATE
+        base: 1
+        weight: 1
+      - capacity_provider: FARGATE_SPOT
+        weight: 100
+  check_mode: true
+  register: add_check
+
+- name: Check that the cluster would be updated
+  assert:
+    that:
+      - add_check is changed
+      - 'add_check.msg.startswith("Check mode: would have updated the capacity providers")'
+      - "'FARGATE' in add_check.cluster.capacityProviders"
+
+- name: Add capacity providers and a strategy
+  ecs_cluster:
+    name: "{{ ecs_cluster_name }}"
+    state: present
+    purge_capacity_providers: true
+    capacity_providers:
+      - FARGATE
+      - FARGATE_SPOT
+    capacity_provider_strategy:
+      - capacity_provider: FARGATE
+        base: 1
+        weight: 1
+      - capacity_provider: FARGATE_SPOT
+        weight: 100
+  register: add
+
+- name: Check the updated cluster
+  assert:
+    that:
+      - add is changed
+      - add.cluster.capacityProviders | sort == ["FARGATE", "FARGATE_SPOT"]
+      - add.cluster.defaultCapacityProviderStrategy | length == 2
+
+- name: Add the same capacity providers again in check mode, in another order
+  ecs_cluster:
+    name: "{{ ecs_cluster_name }}"
+    state: present
+    capacity_providers:
+      - FARGATE_SPOT
+      - FARGATE
+    capacity_provider_strategy:
+      - capacity_provider: FARGATE_SPOT
+        weight: 100
+      - capacity_provider: FARGATE
+        base: 1
+        weight: 1
+  check_mode: true
+  register: add_idempotent_check
+
+- name: Add the same capacity providers again
+  ecs_cluster:
+    name: "{{ ecs_cluster_name }}"
+    state: present
+    capacity_providers:
+      - FARGATE
+      - FARGATE_SPOT
+    capacity_provider_strategy:
+      - capacity_provider: FARGATE
+        base: 1
+        weight: 1
+      - capacity_provider: FARGATE_SPOT
+        weight: 100
+  register: add_idempotent
+
+- name: Check that nothing changed
+  assert:
+    that:
+      - add_idempotent_check is not changed
+      - add_idempotent is not changed
+      - add_idempotent.cluster.capacityProviders | sort == ["FARGATE", "FARGATE_SPOT"]
+
+# A strategy item without a weight uses the API default
+- name: Change the strategy
+  ecs_cluster:
+    name: "{{ ecs_cluster_name }}"
+    state: present
+    capacity_providers:
+      - FARGATE
+      - FARGATE_SPOT
+    capacity_provider_strategy:
+      - capacity_provider: FARGATE
+  register: change_strategy
+
+- name: Change the strategy again in check mode
+  ecs_cluster:
+    name: "{{ ecs_cluster_name }}"
+    state: present
+    capacity_providers:
+      - FARGATE
+      - FARGATE_SPOT
+    capacity_provider_strategy:
+      - capacity_provider: FARGATE
+  check_mode: true
+  register: change_strategy_idempotent_check
+
+- name: Change the strategy again
+  ecs_cluster:
+    name: "{{ ecs_cluster_name }}"
+    state: present
+    capacity_providers:
+      - FARGATE
+      - FARGATE_SPOT
+    capacity_provider_strategy:
+      - capacity_provider: FARGATE
+  register: change_strategy_idempotent
+
+- name: Check that a strategy without a weight is idempotent
+  assert:
+    that:
+      - change_strategy is changed
+      - change_strategy.cluster.defaultCapacityProviderStrategy | length == 1
+      - change_strategy_idempotent_check is not changed
+      - change_strategy_idempotent is not changed
+
+- name: Leave the capacity providers alone with purge_capacity_providers false
+  ecs_cluster:
+    name: "{{ ecs_cluster_name }}"
+    state: present
+    purge_capacity_providers: false
+  register: no_purge
+
+- name: Check that the capacity providers are kept
+  assert:
+    that:
+      - no_purge is not changed
+      - no_purge.cluster.capacityProviders | sort == ["FARGATE", "FARGATE_SPOT"]
+
+- name: Remove the capacity providers in check mode
+  ecs_cluster:
+    name: "{{ ecs_cluster_name }}"
+    state: present
+  check_mode: true
+  register: purge_check
+
+- name: Remove the capacity providers
+  ecs_cluster:
+    name: "{{ ecs_cluster_name }}"
+    state: present
+  register: purge
+
+- name: Remove the capacity providers again in check mode
+  ecs_cluster:
+    name: "{{ ecs_cluster_name }}"
+    state: present
+  check_mode: true
+  register: purge_idempotent_check
+
+- name: Remove the capacity providers again
+  ecs_cluster:
+    name: "{{ ecs_cluster_name }}"
+    state: present
+  register: purge_idempotent
+
+- name: Check that the capacity providers were removed
+  assert:
+    that:
+      - purge_check is changed
+      - purge is changed
+      - purge.cluster.capacityProviders == []
+      - purge.cluster.defaultCapacityProviderStrategy == []
+      - purge_idempotent_check is not changed
+      - purge_idempotent is not changed
+
+- name: Create a cluster with capacity providers
+  ecs_cluster:
+    name: "{{ ecs_cluster_name }}-cps"
+    state: present
+    capacity_providers:
+      - FARGATE
+    capacity_provider_strategy:
+      - capacity_provider: FARGATE
+        weight: 1
+  register: create_cps
+
+- name: Create a cluster with capacity providers again
+  ecs_cluster:
+    name: "{{ ecs_cluster_name }}-cps"
+    state: present
+    capacity_providers:
+      - FARGATE
+    capacity_provider_strategy:
+      - capacity_provider: FARGATE
+        weight: 1
+  register: create_cps_idempotent
+
+- name: Check the cluster created with capacity providers
+  assert:
+    that:
+      - create_cps is changed
+      - create_cps.cluster.capacityProviders == ["FARGATE"]
+      - create_cps_idempotent is not changed
