@@ -708,9 +708,9 @@ def create_or_update_target_group(connection, module):
                 health_check_params["UnhealthyThresholdCount"] = params["UnhealthyThresholdCount"]
 
             # Only need to check response code and path for http(s) health checks
-            if target_group["HealthCheckProtocol"] in ["HTTP", "HTTPS"]:
-                # Health check path
-                if "HealthCheckPath" in params and target_group["HealthCheckPath"] != params["HealthCheckPath"]:
+            if params.get("HealthCheckProtocol") in ["HTTP", "HTTPS"]:
+                # Health check path, not set on the target group when it has used a tcp health check so far
+                if "HealthCheckPath" in params and target_group.get("HealthCheckPath") != params["HealthCheckPath"]:
                     health_check_params["HealthCheckPath"] = params["HealthCheckPath"]
 
                 # Matcher (successful response codes)
@@ -719,7 +719,7 @@ def create_or_update_target_group(connection, module):
                     code_key = "HttpCode"
                     if target_group.get("ProtocolVersion") == "GRPC":
                         code_key = "GrpcCode"
-                    current_matcher_list = target_group["Matcher"][code_key].split(",")
+                    current_matcher_list = target_group.get("Matcher", {}).get(code_key, "").split(",")
                     requested_matcher_list = params["Matcher"][code_key].split(",")
                     if set(current_matcher_list) != set(requested_matcher_list):
                         health_check_params["Matcher"] = {}

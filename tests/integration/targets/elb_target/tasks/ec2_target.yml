@@ -124,6 +124,65 @@
           - result.deregistration_delay_connection_termination_enabled == "true"
           - result.vpc_id == vpc.vpc.id
 
+    - name: change the health check of the NLB target group from TCP to HTTP
+      elb_target_group:
+        name: "{{ tg_name }}-nlb"
+        health_check_protocol: http
+        health_check_path: /
+        health_check_port: 80
+        successful_response_codes: 200-399
+        protocol: tcp
+        port: 80
+        vpc_id: "{{ vpc.vpc.id }}"
+        state: present
+        target_type: instance
+      register: result
+
+    - name: assert that path and response codes have been set
+      assert:
+        that:
+          - result is changed
+          - result.health_check_protocol == 'HTTP'
+          - result.health_check_path == '/'
+          - result.matcher.http_code == '200-399'
+
+    - name: change the health check of the NLB target group from TCP to HTTP (idempotence)
+      elb_target_group:
+        name: "{{ tg_name }}-nlb"
+        health_check_protocol: http
+        health_check_path: /
+        health_check_port: 80
+        successful_response_codes: 200-399
+        protocol: tcp
+        port: 80
+        vpc_id: "{{ vpc.vpc.id }}"
+        state: present
+        target_type: instance
+      register: result
+
+    - name: assert that nothing has changed
+      assert:
+        that:
+          - result is not changed
+
+    - name: change the health check of the NLB target group back to TCP
+      elb_target_group:
+        name: "{{ tg_name }}-nlb"
+        health_check_protocol: tcp
+        health_check_port: 80
+        protocol: tcp
+        port: 80
+        vpc_id: "{{ vpc.vpc.id }}"
+        state: present
+        target_type: instance
+      register: result
+
+    - name: assert that the health check uses TCP again
+      assert:
+        that:
+          - result is changed
+          - result.health_check_protocol == 'TCP'
+
     - name: set up ec2 instance to use as a target
       amazon.aws.ec2_instance:
         name: "{{ resource_prefix }}-inst"
