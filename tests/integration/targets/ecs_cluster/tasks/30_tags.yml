@@ -1,0 +1,159 @@
+- name: Create a tagged cluster in check mode
+  ecs_cluster:
+    name: "{{ ecs_cluster_name_tags }}"
+    state: present
+    tags:
+      Environment: test
+      Team: platform
+  check_mode: true
+  register: tags_create_check
+
+- name: Create a tagged cluster
+  ecs_cluster:
+    name: "{{ ecs_cluster_name_tags }}"
+    state: present
+    tags:
+      Environment: test
+      Team: platform
+  register: tags_create
+
+- name: Create the tagged cluster again in check mode
+  ecs_cluster:
+    name: "{{ ecs_cluster_name_tags }}"
+    state: present
+    tags:
+      Environment: test
+      Team: platform
+  check_mode: true
+  register: tags_create_idempotent_check
+
+- name: Create the tagged cluster again
+  ecs_cluster:
+    name: "{{ ecs_cluster_name_tags }}"
+    state: present
+    tags:
+      Environment: test
+      Team: platform
+  register: tags_create_idempotent
+
+- name: Check the tagged cluster
+  assert:
+    that:
+      - tags_create_check is changed
+      - 'tags_create_check.cluster.tags == {"Environment": "test", "Team": "platform"}'
+      - tags_create is changed
+      - 'tags_create.cluster.tags == {"Environment": "test", "Team": "platform"}'
+      - tags_create_idempotent_check is not changed
+      - tags_create_idempotent is not changed
+      - 'tags_create_idempotent.cluster.tags == {"Environment": "test", "Team": "platform"}'
+
+- name: Add a tag with purge_tags false in check mode
+  ecs_cluster:
+    name: "{{ ecs_cluster_name_tags }}"
+    state: present
+    tags:
+      CostCenter: "1234"
+    purge_tags: false
+  check_mode: true
+  register: tags_add_check
+
+- name: Add a tag with purge_tags false
+  ecs_cluster:
+    name: "{{ ecs_cluster_name_tags }}"
+    state: present
+    tags:
+      CostCenter: "1234"
+    purge_tags: false
+  register: tags_add
+
+- name: Add the tag again
+  ecs_cluster:
+    name: "{{ ecs_cluster_name_tags }}"
+    state: present
+    tags:
+      CostCenter: "1234"
+    purge_tags: false
+  register: tags_add_idempotent
+
+- name: Check that the existing tags were kept
+  assert:
+    that:
+      - tags_add_check is changed
+      - tags_add is changed
+      - 'tags_add.cluster.tags == {"Environment": "test", "Team": "platform", "CostCenter": "1234"}'
+      - tags_add_idempotent is not changed
+
+- name: Replace the tags in check mode
+  ecs_cluster:
+    name: "{{ ecs_cluster_name_tags }}"
+    state: present
+    tags:
+      Environment: prod
+  check_mode: true
+  register: tags_replace_check
+
+- name: Replace the tags
+  ecs_cluster:
+    name: "{{ ecs_cluster_name_tags }}"
+    state: present
+    tags:
+      Environment: prod
+  register: tags_replace
+
+- name: Replace the tags again
+  ecs_cluster:
+    name: "{{ ecs_cluster_name_tags }}"
+    state: present
+    tags:
+      Environment: prod
+  register: tags_replace_idempotent
+
+- name: Check that the other tags were purged
+  assert:
+    that:
+      - tags_replace_check is changed
+      - tags_replace is changed
+      - 'tags_replace.cluster.tags == {"Environment": "prod"}'
+      - tags_replace_idempotent is not changed
+
+- name: Leave the tags alone when tags is not set
+  ecs_cluster:
+    name: "{{ ecs_cluster_name_tags }}"
+    state: present
+  register: tags_unset
+
+- name: Check that the tags are kept
+  assert:
+    that:
+      - tags_unset is not changed
+      - 'tags_unset.cluster.tags == {"Environment": "prod"}'
+
+- name: Remove all the tags in check mode
+  ecs_cluster:
+    name: "{{ ecs_cluster_name_tags }}"
+    state: present
+    tags: {}
+  check_mode: true
+  register: tags_remove_check
+
+- name: Remove all the tags
+  ecs_cluster:
+    name: "{{ ecs_cluster_name_tags }}"
+    state: present
+    tags: {}
+  register: tags_remove
+
+- name: Remove all the tags again
+  ecs_cluster:
+    name: "{{ ecs_cluster_name_tags }}"
+    state: present
+    tags: {}
+  register: tags_remove_idempotent
+
+- name: Check that all the tags were removed
+  assert:
+    that:
+      - tags_remove_check is changed
+      - tags_remove is changed
+      - 'tags_remove.cluster.tags == {}'
+      - tags_remove_idempotent is not changed
