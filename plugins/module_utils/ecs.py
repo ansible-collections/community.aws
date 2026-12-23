@@ -7,7 +7,14 @@ from typing import Dict
 from typing import List
 from typing import Optional
 
+try:
+    import botocore
+except ImportError:
+    pass  # Handled by AnsibleAWSModule
+
 from ansible_collections.amazon.aws.plugins.module_utils.botocore import is_boto3_error_code
+from ansible_collections.amazon.aws.plugins.module_utils.ec2 import describe_subnets
+from ansible_collections.amazon.aws.plugins.module_utils.ec2 import get_ec2_security_group_ids_from_names
 from ansible_collections.amazon.aws.plugins.module_utils.errors import AWSErrorHandler
 from ansible_collections.amazon.aws.plugins.module_utils.exceptions import AnsibleAWSError
 from ansible_collections.amazon.aws.plugins.module_utils.retries import AWSRetry
@@ -100,3 +107,38 @@ def stop_task(client, cluster: str, task: str) -> Dict[str, Any]:
 def describe_tasks(client, cluster: str, tasks: List[str]) -> Dict[str, Any]:
     """Returns the whole response: the ``tasks``, with their tags, and the ``failures``."""
     return client.describe_tasks(cluster=cluster, tasks=tasks, include=["TAGS"])
+
+
+def _get_security_group_ids(ec2_client, groups: List[str], subnet_id: str) -> List[str]:
+    """Resolves security group names to IDs, in the VPC of the subnet."""
+    subnets = describe_subnets(ec2_client, SubnetIds=[subnet_id])
+    if not subnets:
+        raise AnsibleEcsError(message=f"Couldn't look up security groups: subnet {subnet_id} does not exist")
+    try:
+        return get_ec2_security_group_ids_from_names(groups, ec2_client, subnets[0]["VpcId"])
+    except (botocore.exceptions.ClientError, botocore.exceptions.BotoCoreError, ValueError) as e:
+        raise AnsibleEcsError(message="Couldn't look up security groups", exception=e) from e
+
+
+def format_network_configuration(ec2_client, network_config: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Converts the ``network_configuration`` module option into the ECS ``networkConfiguration`` structure.
+
+    Keys that are missing or None are left out. Security groups may be given by ID or by name.
+    """
+    subnets = network_config.get("subnets")
+    if subnets is None:
+        raise AnsibleEcsError(message="Network configuration must include subnets")
+    result = dict(subnets=subnets)
+
+    groups = network_config.get("security_groups")
+    if groups is not None:
+        if any(not group.startswith("sg-") for group in groups):
+            groups = _get_security_group_ids(ec2_client, groups, subnets[0])
+        result["securityGroups"] = groups
+
+    assign_public_ip = network_config.get("assign_public_ip")
+    if assign_public_ip is not None:
+        result["assignPublicIp"] = "ENABLED" if assign_public_ip else "DISABLED"
+
+    return dict(awsvpcConfiguration=result)

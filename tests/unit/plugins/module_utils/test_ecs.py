@@ -175,3 +175,60 @@ def test_task_wrappers_error(func, method, args, kwargs):
 
     with pytest.raises(ecs.AnsibleEcsError):
         func(client, *args, **kwargs)
+
+
+@pytest.mark.parametrize("value,expected", [(True, "ENABLED"), (False, "DISABLED")])
+def test_format_network_configuration_public_ip(value, expected):
+    result = ecs.format_network_configuration(MagicMock(), {"subnets": ["subnet-1"], "assign_public_ip": value})
+
+    assert result == {"awsvpcConfiguration": {"subnets": ["subnet-1"], "assignPublicIp": expected}}
+
+
+def test_format_network_configuration_ids_need_no_lookup():
+    client = MagicMock()
+    config = {"subnets": ["subnet-1"], "security_groups": ["sg-1"], "assign_public_ip": None}
+
+    result = ecs.format_network_configuration(client, config)
+
+    assert result == {"awsvpcConfiguration": {"subnets": ["subnet-1"], "securityGroups": ["sg-1"]}}
+    assert client.method_calls == []
+
+
+@pytest.mark.parametrize("config", [{}, {"subnets": None}])
+def test_format_network_configuration_without_subnets(config):
+    client = MagicMock()
+
+    with pytest.raises(ecs.AnsibleEcsError, match="must include subnets"):
+        ecs.format_network_configuration(client, config)
+
+
+@patch.object(ecs, "get_ec2_security_group_ids_from_names", return_value=["sg-1"])
+@patch.object(ecs, "describe_subnets", return_value=[{"VpcId": "vpc-1"}])
+def test_format_network_configuration_group_names(describe, lookup):
+    client = MagicMock()
+
+    result = ecs.format_network_configuration(client, {"subnets": ["subnet-1"], "security_groups": ["web"]})
+
+    assert result["awsvpcConfiguration"]["securityGroups"] == ["sg-1"]
+    describe.assert_called_once_with(client, SubnetIds=["subnet-1"])
+    lookup.assert_called_once_with(["web"], client, "vpc-1")
+
+
+@patch.object(ecs, "describe_subnets", return_value=[])
+def test_format_network_configuration_missing_subnet(describe):
+    client = MagicMock()
+    config = {"subnets": ["subnet-1"], "security_groups": ["web"]}
+
+    with pytest.raises(ecs.AnsibleEcsError, match="does not exist"):
+        ecs.format_network_configuration(client, config)
+
+
+@pytest.mark.parametrize("error", [ValueError("not valid"), _client_error("AccessDeniedException")])
+@patch.object(ecs, "describe_subnets", return_value=[{"VpcId": "vpc-1"}])
+def test_format_network_configuration_lookup_error(describe, error):
+    client = MagicMock()
+    config = {"subnets": ["subnet-1"], "security_groups": ["web"]}
+
+    with patch.object(ecs, "get_ec2_security_group_ids_from_names", side_effect=error):
+        with pytest.raises(ecs.AnsibleEcsError, match="Couldn't look up security groups"):
+            ecs.format_network_configuration(client, config)
