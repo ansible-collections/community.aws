@@ -687,11 +687,12 @@ except ImportError:
 
 from ansible.module_utils.common.dict_transformations import snake_dict_to_camel_dict
 
-from ansible_collections.amazon.aws.plugins.module_utils.ec2 import get_ec2_security_group_ids_from_names
+from ansible_collections.amazon.aws.plugins.module_utils.exceptions import AnsibleAWSError
 from ansible_collections.amazon.aws.plugins.module_utils.tagging import ansible_dict_to_boto3_tag_list
 from ansible_collections.amazon.aws.plugins.module_utils.tagging import boto3_tag_list_to_ansible_dict
 from ansible_collections.amazon.aws.plugins.module_utils.transformation import map_complex_type
 
+from ansible_collections.community.aws.plugins.module_utils.ecs import format_network_configuration
 from ansible_collections.community.aws.plugins.module_utils.modules import AnsibleCommunityAWSModule as AnsibleAWSModule
 
 DEPLOYMENT_CONTROLLER_TYPE_MAP = {
@@ -714,26 +715,10 @@ class EcsServiceManager:
         self.ec2 = module.client("ec2")
 
     def format_network_configuration(self, network_config):
-        result = dict()
-        if network_config["subnets"] is not None:
-            result["subnets"] = network_config["subnets"]
-        else:
-            self.module.fail_json(msg="Network configuration must include subnets")
-        if network_config["security_groups"] is not None:
-            groups = network_config["security_groups"]
-            if any(not sg.startswith("sg-") for sg in groups):
-                try:
-                    vpc_id = self.ec2.describe_subnets(SubnetIds=[result["subnets"][0]])["Subnets"][0]["VpcId"]
-                    groups = get_ec2_security_group_ids_from_names(groups, self.ec2, vpc_id)
-                except (botocore.exceptions.ClientError, botocore.exceptions.BotoCoreError) as e:
-                    self.module.fail_json_aws(e, msg="Couldn't look up security groups")
-            result["securityGroups"] = groups
-        if network_config["assign_public_ip"] is not None:
-            if network_config["assign_public_ip"] is True:
-                result["assignPublicIp"] = "ENABLED"
-            else:
-                result["assignPublicIp"] = "DISABLED"
-        return dict(awsvpcConfiguration=result)
+        try:
+            return format_network_configuration(self.ec2, network_config)
+        except AnsibleAWSError as e:
+            self.module.fail_json_aws_error(e)
 
     def find_in_array(self, array_of_services, service_name, field_name="serviceArn"):
         for c in array_of_services:

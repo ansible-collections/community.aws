@@ -1,0 +1,96 @@
+---
+- name: Run a task (check mode)
+  community.aws.ecs_task: &run_minimal
+    operation: run
+    cluster: "{{ cluster_name }}"
+    task_definition: "{{ family }}-long"
+    launch_type: FARGATE
+    network_configuration: "{{ fargate_network }}"
+  check_mode: true
+  register: run_check
+
+- name: Check the check mode result
+  assert:
+    that:
+      - run_check is changed
+      - 'run_check.msg == "Check mode: would have run task(s) from " ~ family ~ "-long."'
+      - run_check.task == []
+      - run_check.failures == []
+
+# Neither count nor started_by is set
+- name: Run a task
+  community.aws.ecs_task: *run_minimal
+  register: run_first
+
+- name: Check the result
+  assert:
+    that:
+      - run_first is changed
+      - run_first.msg == "Ran 1 task(s) from " ~ family ~ "-long."
+      - run_first.task | length == 1
+      - run_first.failures == []
+      - run_first.task[0].clusterArn == setup_cluster.cluster.clusterArn
+      - run_first.task[0].desiredStatus == "RUNNING"
+      - run_first.task[0].launchType == "FARGATE"
+
+- name: Run the same task again
+  community.aws.ecs_task: *run_minimal
+  register: run_second
+
+- name: Check that run is not idempotent
+  assert:
+    that:
+      - run_second is changed
+      - run_second.task[0].taskArn != run_first.task[0].taskArn
+
+- name: Run two tagged tasks with overrides and wait for them
+  community.aws.ecs_task:
+    operation: run
+    cluster: "{{ cluster_name }}"
+    task_definition: "{{ family }}-long"
+    launch_type: FARGATE
+    count: 2
+    started_by: ansible_test
+    overrides:
+      containerOverrides:
+        - name: app
+          environment:
+            - name: MARKER
+              value: ansible
+    tags:
+      Name: "{{ resource_prefix }}"
+    network_configuration:
+      subnets: "{{ fargate_network.subnets }}"
+      security_groups: ["{{ security_group_name }}"]
+      assign_public_ip: true
+    wait: true
+  register: run_full
+
+- name: Check the result
+  assert:
+    that:
+      - run_full is changed
+      - run_full.msg == "Ran 2 task(s) from " ~ family ~ "-long."
+      - run_full.task | length == 2
+      - run_full.task | map(attribute="lastStatus") | unique == ["RUNNING"]
+      - run_full.task[0].startedBy == "ansible_test"
+      - run_full.task[0].overrides.containerOverrides[0].environment[0].value == "ansible"
+      - run_full.task[0].tags | selectattr("key", "equalto", "Name") | map(attribute="value") | first == resource_prefix
+
+- name: Run a task without a public IP address
+  community.aws.ecs_task:
+    operation: run
+    cluster: "{{ cluster_name }}"
+    task_definition: "{{ family }}-long"
+    launch_type: FARGATE
+    network_configuration:
+      subnets: "{{ fargate_network.subnets }}"
+      security_groups: "{{ fargate_network.security_groups }}"
+      assign_public_ip: false
+  register: run_private
+
+- name: Check the result
+  assert:
+    that:
+      - run_private is changed
+      - run_private.task | length == 1

@@ -1,0 +1,146 @@
+---
+- name: Look up the ECS optimized AMIs
+  amazon.aws.ec2_ami_info:
+    owners: amazon
+    filters:
+      name: "al2023-ami-ecs-hvm-*-kernel-*-x86_64"
+      architecture: x86_64
+      state: available
+  register: ecs_amis
+
+- name: Launch a container instance
+  amazon.aws.ec2_instance:
+    instance_type: t3.micro
+    state: present
+    image_id: "{{ (ecs_amis.images | sort(attribute='creation_date') | last).image_id }}"
+    wait: true
+    user_data: "{{ ecs_user_data }}"
+    instance_role: "{{ instance_role_name }}"
+    tags:
+      Name: "{{ resource_prefix }}_ecs_task_agent"
+    security_group: "{{ setup_sg.group_id }}"
+    vpc_subnet_id: "{{ setup_subnet.subnet.id }}"
+    network:
+      assign_public_ip: true
+
+- name: Wait for the container instance to register
+  community.aws.ecs_cluster:
+    name: "{{ cluster_name }}"
+    state: has_instances
+    delay: 15
+    repeat: 20
+
+# There is no module that lists container instances, a task placed on it tells its ARN
+- name: Run a task on the container instance
+  community.aws.ecs_task:
+    operation: run
+    cluster: "{{ cluster_name }}"
+    task_definition: "{{ family }}-ec2-ok"
+    wait_complete: true
+  register: probe
+
+- name: Remember the container instance
+  set_fact:
+    container_instance_arn: "{{ probe.task[0].containerInstanceArn }}"
+
+- name: Start a task (check mode)
+  community.aws.ecs_task: &start_long
+    operation: start
+    cluster: "{{ cluster_name }}"
+    task_definition: "{{ family }}-ec2-long"
+    container_instances: ["{{ container_instance_arn }}"]
+    tags:
+      Name: "{{ resource_prefix }}"
+  check_mode: true
+  register: start_check
+
+- name: Check the check mode result
+  assert:
+    that:
+      - start_check is changed
+      - 'start_check.msg == "Check mode: would have started task(s) from " ~ family ~ "-ec2-long."'
+      - start_check.task == []
+
+# task is not set
+- name: Start a task
+  community.aws.ecs_task: *start_long
+  register: start_real
+
+- name: Check the result
+  assert:
+    that:
+      - start_real is changed
+      - start_real.msg == "Started 1 task(s) from " ~ family ~ "-ec2-long."
+      - start_real.task[0].containerInstanceArn == container_instance_arn
+      - start_real.task[0].tags[0].value == resource_prefix
+
+- name: Start a task and wait for it to run
+  community.aws.ecs_task:
+    operation: start
+    cluster: "{{ cluster_name }}"
+    task_definition: "{{ family }}-ec2-long"
+    container_instances: ["{{ container_instance_arn }}"]
+    wait: true
+  register: start_wait
+
+- name: Stop the task that was waited for
+  community.aws.ecs_task:
+    operation: stop
+    cluster: "{{ cluster_name }}"
+    task_definition: "{{ family }}-ec2-long"
+    task: "{{ start_wait.task[0].taskArn }}"
+    wait: true
+  register: start_wait_stop
+
+- name: Check that the task was running
+  assert:
+    that:
+      - start_wait is changed
+      - start_wait.task[0].lastStatus == "RUNNING"
+      - start_wait_stop is changed
+      - start_wait_stop.task.lastStatus == "STOPPED"
+      - start_wait_stop.task.startedAt is defined
+
+- name: Start a task and wait for it to finish
+  community.aws.ecs_task:
+    operation: start
+    cluster: "{{ cluster_name }}"
+    task_definition: "{{ family }}-ec2-ok"
+    container_instances: ["{{ container_instance_arn }}"]
+    wait_complete: true
+  register: start_complete
+
+- name: Check the result
+  assert:
+    that:
+      - start_complete.task[0].lastStatus == "STOPPED"
+      - start_complete.task[0].containers[0].exitCode == 0
+
+- name: Start a task that does not fit on the container instance
+  community.aws.ecs_task:
+    operation: start
+    cluster: "{{ cluster_name }}"
+    task_definition: "{{ family }}-ec2-huge"
+    container_instances: ["{{ container_instance_arn }}"]
+  register: start_huge
+  ignore_errors: true
+
+- name: Run a task that does not fit on the cluster
+  community.aws.ecs_task:
+    operation: run
+    cluster: "{{ cluster_name }}"
+    task_definition: "{{ family }}-ec2-huge"
+  register: run_huge
+  ignore_errors: true
+
+- name: Check that the placement failures are reported
+  assert:
+    that:
+      - item is failed
+      - item is not changed
+      - item.msg.startswith("No task could be launched from " ~ family ~ "-ec2-huge")
+      - item.task == []
+      - "'MEMORY' in item.failures[0].reason"
+  loop:
+    - "{{ start_huge }}"
+    - "{{ run_huge }}"

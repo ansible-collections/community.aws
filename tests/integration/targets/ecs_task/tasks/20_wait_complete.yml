@@ -1,0 +1,73 @@
+---
+- name: Run a task and wait for it to finish (exit 0)
+  community.aws.ecs_task:
+    operation: run
+    cluster: "{{ cluster_name }}"
+    task_definition: "{{ family }}-ok"
+    launch_type: FARGATE
+    network_configuration: "{{ fargate_network }}"
+    tags:
+      Name: "{{ resource_prefix }}"
+    wait_complete: true
+  register: complete_ok
+
+- name: Check the result
+  assert:
+    that:
+      - complete_ok is changed
+      - complete_ok.task[0].lastStatus == "STOPPED"
+      - complete_ok.task[0].stopCode == "EssentialContainerExited"
+      - complete_ok.task[0].containers[0].exitCode == 0
+      - complete_ok.task[0].tags[0].value == resource_prefix
+
+- name: Run a task and wait for it to finish (exit 42)
+  community.aws.ecs_task:
+    operation: run
+    cluster: "{{ cluster_name }}"
+    task_definition: "{{ family }}-fail"
+    launch_type: FARGATE
+    network_configuration: "{{ fargate_network }}"
+    wait: true
+    wait_complete: true
+  register: complete_fail
+
+- name: Check the result
+  assert:
+    that:
+      - complete_fail.task[0].containers[0].exitCode == 42
+
+- name: Run a task that fails to start and wait for it to finish
+  community.aws.ecs_task:
+    operation: run
+    cluster: "{{ cluster_name }}"
+    task_definition: "{{ family }}-invalid"
+    launch_type: FARGATE
+    network_configuration: "{{ fargate_network }}"
+    wait_complete: true
+  register: complete_invalid
+
+- name: Check the result
+  assert:
+    that:
+      - complete_invalid.task[0].stopCode == "TaskFailedToStart"
+      - "'CannotPullContainerError' in complete_invalid.task[0].stoppedReason"
+
+- name: Wait for a long task with a short timeout
+  community.aws.ecs_task:
+    operation: run
+    cluster: "{{ cluster_name }}"
+    task_definition: "{{ family }}-long"
+    launch_type: FARGATE
+    network_configuration: "{{ fargate_network }}"
+    wait_complete: true
+    wait_timeout: 12
+  register: complete_timeout
+  ignore_errors: true
+
+- name: Check that the wait timed out
+  assert:
+    that:
+      - complete_timeout is failed
+      - complete_timeout is changed
+      - "'Failed waiting for the task(s) to stop' in complete_timeout.msg"
+      - complete_timeout.task | length == 1

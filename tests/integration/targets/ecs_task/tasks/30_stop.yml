@@ -1,0 +1,103 @@
+---
+- name: Stop a task (check mode)
+  community.aws.ecs_task: &stop_first
+    operation: stop
+    cluster: "{{ cluster_name }}"
+    task_definition: "{{ family }}-long"
+    task: "{{ run_first.task[0].taskArn }}"
+    wait: true
+  check_mode: true
+  register: stop_check
+
+- name: Check the check mode result
+  assert:
+    that:
+      - stop_check is changed
+      - 'stop_check.msg == "Check mode: would have stopped task " ~ run_first.task[0].taskArn ~ "."'
+      - stop_check.task.taskArn == run_first.task[0].taskArn
+      - stop_check.task.desiredStatus == "RUNNING"
+
+- name: Stop a task, ignoring wait_complete
+  community.aws.ecs_task:
+    operation: stop
+    cluster: "{{ cluster_name }}"
+    task_definition: "{{ family }}-long"
+    task: "{{ run_first.task[0].taskArn }}"
+    wait: true
+    wait_complete: true
+  register: stop_real
+
+- name: Check the result
+  assert:
+    that:
+      - stop_real is changed
+      - stop_real.msg == "Stopped task " ~ run_first.task[0].taskArn ~ "."
+      - stop_real.task.desiredStatus == "STOPPED"
+      - stop_real.task.lastStatus == "STOPPED"
+
+- name: Stop the stopped task again (check mode)
+  community.aws.ecs_task: *stop_first
+  check_mode: true
+  register: stop_again_check
+
+- name: Stop the stopped task again
+  community.aws.ecs_task: *stop_first
+  register: stop_again
+
+- name: Check that nothing changed
+  assert:
+    that:
+      - item is not changed
+      - item.msg == "Task " ~ run_first.task[0].taskArn ~ " is already stopped or stopping."
+      - item.task.lastStatus == "STOPPED"
+  loop:
+    - "{{ stop_again_check }}"
+    - "{{ stop_again }}"
+
+- name: Stop a task without waiting
+  community.aws.ecs_task: &stop_second
+    operation: stop
+    cluster: "{{ cluster_name }}"
+    task_definition: "{{ family }}-long"
+    task: "{{ run_second.task[0].taskArn }}"
+  register: stop_no_wait
+
+# The task is still stopping at this point
+- name: Stop the stopping task and wait for it
+  community.aws.ecs_task:
+    operation: stop
+    cluster: "{{ cluster_name }}"
+    task_definition: "{{ family }}-long"
+    task: "{{ run_second.task[0].taskArn }}"
+    wait: true
+  register: stop_stopping
+
+- name: Check the result
+  assert:
+    that:
+      - stop_no_wait is changed
+      - stop_stopping is not changed
+      - stop_stopping.task.lastStatus == "STOPPED"
+
+- name: Stop a task that does not exist (check mode)
+  community.aws.ecs_task: &stop_missing
+    operation: stop
+    cluster: "{{ cluster_name }}"
+    task_definition: "{{ family }}-long"
+    task: "{{ missing_task_arn }}"
+  check_mode: true
+  register: stop_missing_check
+
+- name: Stop a task that does not exist
+  community.aws.ecs_task: *stop_missing
+  register: stop_missing_real
+
+- name: Check that nothing changed
+  assert:
+    that:
+      - item is not changed
+      - item.msg == "Task " ~ missing_task_arn ~ " does not exist."
+      - item.task == {}
+  loop:
+    - "{{ stop_missing_check }}"
+    - "{{ stop_missing_real }}"

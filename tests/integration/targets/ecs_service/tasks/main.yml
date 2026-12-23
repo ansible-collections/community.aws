@@ -1,0 +1,18 @@
+---
+- name: 'ecs_service integration tests'
+  collections:
+    - amazon.aws
+  module_defaults:
+    group/aws:
+      access_key: '{{ aws_access_key }}'
+      secret_key: '{{ aws_secret_key }}'
+      session_token: '{{ security_token | default(omit) }}'
+      region: '{{ aws_region }}'
+
+  block:
+    - include_tasks: 01_create_requirements.yml
+    - include_tasks: 10_create_cluster.yml
+    - include_tasks: 20_ecs_service.yml
+
+  always:
+    - include_tasks: 99_terminate_everything.yml
