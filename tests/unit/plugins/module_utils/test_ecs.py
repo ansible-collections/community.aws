@@ -2,6 +2,7 @@
 # GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
 
 from unittest.mock import MagicMock
+from unittest.mock import patch
 
 import botocore
 import pytest
@@ -123,3 +124,54 @@ def test_tag_wrappers_error(func, args):
 
     with pytest.raises(ecs.AnsibleEcsError):
         func(client, ARN, *args)
+
+
+TASK_ARN = "arn:aws:ecs:eu-west-1:123456789012:task/my-cluster/0123456789abcdef"
+
+
+def test_run_task_returns_the_whole_response():
+    client = MagicMock()
+    client.run_task.return_value = {"tasks": [], "failures": [{"reason": "RESOURCE:MEMORY"}]}
+
+    assert ecs.run_task(client, cluster=NAME, taskDefinition="app") == client.run_task.return_value
+    client.run_task.assert_called_once_with(cluster=NAME, taskDefinition="app")
+
+
+def test_start_task_returns_the_whole_response():
+    client = MagicMock()
+    client.start_task.return_value = {"tasks": [{"taskArn": TASK_ARN}], "failures": []}
+
+    assert ecs.start_task(client, cluster=NAME) == client.start_task.return_value
+
+
+def test_stop_task():
+    client = MagicMock()
+    client.stop_task.return_value = {"task": {"taskArn": TASK_ARN}}
+
+    assert ecs.stop_task(client, NAME, TASK_ARN) == {"taskArn": TASK_ARN}
+    client.stop_task.assert_called_once_with(cluster=NAME, task=TASK_ARN)
+
+
+def test_describe_tasks_includes_tags():
+    client = MagicMock()
+    client.describe_tasks.return_value = {"tasks": [], "failures": []}
+
+    assert ecs.describe_tasks(client, NAME, [TASK_ARN]) == {"tasks": [], "failures": []}
+    client.describe_tasks.assert_called_once_with(cluster=NAME, tasks=[TASK_ARN], include=["TAGS"])
+
+
+@pytest.mark.parametrize(
+    "func,method,args,kwargs",
+    [
+        (ecs.run_task, "run_task", [], {"cluster": NAME}),
+        (ecs.start_task, "start_task", [], {"cluster": NAME}),
+        (ecs.stop_task, "stop_task", [NAME, TASK_ARN], {}),
+        (ecs.describe_tasks, "describe_tasks", [NAME, [TASK_ARN]], {}),
+    ],
+)
+def test_task_wrappers_error(func, method, args, kwargs):
+    client = MagicMock()
+    getattr(client, method).side_effect = _client_error("AccessDeniedException")
+
+    with pytest.raises(ecs.AnsibleEcsError):
+        func(client, *args, **kwargs)

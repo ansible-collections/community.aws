@@ -76,3 +76,27 @@ def tag_cluster(client, arn: str, tags: Dict[str, str]) -> None:
 @AWSRetry.jittered_backoff()
 def untag_cluster(client, arn: str, tag_keys: List[str]) -> None:
     client.untag_resource(resourceArn=arn, tagKeys=tag_keys)
+
+
+@EcsErrorHandler.common_error_handler("run task")
+def run_task(client, **params: Any) -> Dict[str, Any]:
+    """Returns the whole response: the started ``tasks`` and the ``failures``."""
+    return client.run_task(**params)
+
+
+@EcsErrorHandler.common_error_handler("start task")
+def start_task(client, **params: Any) -> Dict[str, Any]:
+    """Returns the whole response: the started ``tasks`` and the ``failures``."""
+    return client.start_task(**params)
+
+
+@EcsErrorHandler.common_error_handler("stop task {task}")
+def stop_task(client, cluster: str, task: str) -> Dict[str, Any]:
+    return client.stop_task(cluster=cluster, task=task)["task"]
+
+
+@EcsErrorHandler.common_error_handler("describe tasks of cluster {cluster}")
+@AWSRetry.jittered_backoff()
+def describe_tasks(client, cluster: str, tasks: List[str]) -> Dict[str, Any]:
+    """Returns the whole response: the ``tasks``, with their tags, and the ``failures``."""
+    return client.describe_tasks(cluster=cluster, tasks=tasks, include=["TAGS"])
