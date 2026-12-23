@@ -105,7 +105,7 @@ def test_run_omits_unset_parameters(client, module):
     result = _launch(client, module)
 
     client.run_task.assert_called_once_with(cluster=CLUSTER, taskDefinition="app:1")
-    assert result == dict(changed=True, msg="Ran 1 task(s) from app:1.", task=[{"taskArn": TASK}])
+    assert result == dict(changed=True, msg="Ran 1 task(s) from app:1.", task=[{"taskArn": TASK}], failures=[])
 
 
 def test_run_sends_all_parameters(client, module):
@@ -157,9 +157,35 @@ def test_launch_check_mode(client, module, operation, verb):
     result = _launch(client, module)
 
     msg = f"Check mode: would have {verb} task(s) from app:1."
-    assert result == dict(changed=True, msg=msg, task=[])
+    assert result == dict(changed=True, msg=msg, task=[], failures=[])
     client.run_task.assert_not_called()
     client.start_task.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "failures,reason",
+    [([{"reason": "RESOURCE:MEMORY"}, {"reason": "MISSING"}], "MISSING, RESOURCE:MEMORY"), ([], "unknown")],
+)
+def test_nothing_launched_fails(client, module, failures, reason):
+    client.run_task.return_value = {"tasks": [], "failures": failures}
+
+    result = _fail(ecs_task._launch_tasks, client, MagicMock(), module)
+
+    assert result["changed"] is False
+    assert result["task"] == []
+    assert result["failures"] == failures
+    assert result["msg"] == f"No task could be launched from app:1: {reason}."
+
+
+def test_partly_launched_reports_failures(client, module):
+    failures = [{"reason": "AGENT"}]
+    client.run_task.return_value = {"tasks": [{"taskArn": TASK}], "failures": failures}
+
+    result = _launch(client, module)
+
+    assert result["changed"] is True
+    assert result["failures"] == failures
+    assert "1 could not be placed" in result["msg"]
 
 
 # Waiting
@@ -198,6 +224,18 @@ def test_launch_waiter_error(client, module, option, state):
     assert result["msg"] == f"Failed waiting for the task(s) to {state}"
     assert result["changed"] is True
     assert result["task"] == [{"taskArn": TASK}]
+
+
+@pytest.mark.parametrize("option", ["wait", "wait_complete"])
+def test_partly_launched_waiter_error_keeps_failures(client, module, option):
+    failures = [{"reason": "RESOURCE:MEMORY"}]
+    client.run_task.return_value = {"tasks": [{"taskArn": TASK}], "failures": failures}
+    client.get_waiter.return_value.wait.side_effect = _waiter_error()
+    module.params[option] = True
+
+    result = _fail(ecs_task._launch_tasks, client, MagicMock(), module)
+
+    assert result["failures"] == failures
 
 
 # stop
@@ -301,6 +339,7 @@ def test_stop_waiter_error(client, stop_module):
 
     assert result["msg"] == "Failed waiting for the task(s) to stop"
     assert result["changed"] is True
+    assert "failures" not in result
 
 
 # main

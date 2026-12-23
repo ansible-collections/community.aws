@@ -498,6 +498,25 @@ task:
       returned: when AWS reports it
       type: int
       sample: 3
+failures:
+  description: The tasks that ECS could not place.
+  returned: when O(operation=run) or O(operation=start)
+  type: list
+  elements: dict
+  contains:
+    arn:
+      description: The ARN of the resource that failed.
+      type: str
+      sample: "arn:aws:ecs:us-west-2:123456789012:container-instance/c/1"
+    reason:
+      description: The reason of the failure.
+      type: str
+      sample: "RESOURCE:MEMORY"
+    detail:
+      description: Details about the failure.
+      type: str
+      sample: "Not enough memory."
+  version_added: 13.0.0
 msg:
   description: What was done or, in check mode, what would have been done.
   returned: always
@@ -509,6 +528,7 @@ msg:
 from typing import Any
 from typing import Dict
 from typing import List
+from typing import Optional
 
 try:
     import botocore
@@ -547,6 +567,7 @@ def _wait_for_tasks(
     waiter_name: str,
     tasks: List[Dict[str, Any]],
     changed: bool = True,
+    failures: Optional[List[Dict[str, Any]]] = None,
 ) -> None:
     task_arns = [task["taskArn"] for task in tasks]
     waiter = client.get_waiter(waiter_name)
@@ -555,8 +576,10 @@ def _wait_for_tasks(
     except botocore.exceptions.WaiterError as e:
         state = "stop" if waiter_name == "tasks_stopped" else "run"
         result = tasks[0] if module.params["operation"] == "stop" else tasks
+        # Only operation=run and operation=start have placement failures to report
+        extra = {} if failures is None else dict(failures=failures)
         msg = f"Failed waiting for the task(s) to {state}"
-        module.fail_json_aws(e, msg=msg, changed=changed, task=result)
+        module.fail_json_aws(e, msg=msg, changed=changed, task=result, **extra)
 
 
 def _launch_tasks(client, ec2_client, module) -> None:
@@ -576,20 +599,28 @@ def _launch_tasks(client, ec2_client, module) -> None:
 
     if module.check_mode:
         msg = f"Check mode: would have {verb} task(s) from {definition}."
-        module.exit_json(changed=True, msg=msg, task=[])
+        module.exit_json(changed=True, msg=msg, task=[], failures=[])
 
     response = launch(client, **params)
     tasks = response.get("tasks", [])
+    failures = response.get("failures", [])
+    if not tasks:
+        reasons = ", ".join(sorted({failure.get("reason", "unknown") for failure in failures})) or "unknown"
+        msg = f"No task could be launched from {definition}: {reasons}."
+        module.fail_json(msg=msg, changed=False, task=[], failures=failures)
 
     msg = f"{past} {len(tasks)} task(s) from {definition}."
+    if failures:
+        msg += f" {len(failures)} could not be placed, see failures."
+
     if module.params["wait_complete"]:
         # Waiting for STOPPED alone also covers the tasks that fail before reaching RUNNING
-        _wait_for_tasks(client, module, "tasks_stopped", tasks)
+        _wait_for_tasks(client, module, "tasks_stopped", tasks, failures=failures)
         tasks = describe_tasks(client, module.params["cluster"], [task["taskArn"] for task in tasks])["tasks"]
     elif module.params["wait"]:
-        _wait_for_tasks(client, module, "tasks_running", tasks)
+        _wait_for_tasks(client, module, "tasks_running", tasks, failures=failures)
 
-    module.exit_json(changed=True, msg=msg, task=tasks)
+    module.exit_json(changed=True, msg=msg, task=tasks, failures=failures)
 
 
 def _stop_task(client, module) -> None:
