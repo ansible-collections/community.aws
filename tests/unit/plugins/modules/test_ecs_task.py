@@ -52,6 +52,7 @@ def fixture_module():
         tags=None,
         wait=False,
         wait_complete=False,
+        wait_timeout=600,
     )
     module.exit_json.side_effect = _raise_exit
     module.fail_json.side_effect = _raise_fail
@@ -193,12 +194,14 @@ def test_partly_launched_reports_failures(client, module):
 
 @pytest.mark.parametrize("operation", ["run", "start"])
 def test_wait_uses_running_waiter(client, module, operation):
-    module.params.update(operation=operation, wait=True)
+    module.params.update(operation=operation, wait=True, wait_timeout=60)
 
     result = _launch(client, module)
 
     client.get_waiter.assert_called_once_with("tasks_running")
-    client.get_waiter.return_value.wait.assert_called_once_with(cluster=CLUSTER, tasks=[TASK])
+    client.get_waiter.return_value.wait.assert_called_once_with(
+        cluster=CLUSTER, tasks=[TASK], WaiterConfig={"Delay": 6, "MaxAttempts": 11}
+    )
     client.describe_tasks.assert_not_called()
     assert result["task"] == [{"taskArn": TASK}]
 

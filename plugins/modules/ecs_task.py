@@ -103,6 +103,12 @@ options:
     type: bool
     default: false
     version_added: 11.1.0
+  wait_timeout:
+    description:
+      - The number of seconds to wait, when O(wait=true) or O(wait_complete=true).
+    type: int
+    default: 600
+    version_added: 13.0.0
 attributes:
   check_mode:
     description: Can run in check mode and report what would change without changing the target.
@@ -180,6 +186,7 @@ EXAMPLES = r"""
       subnets:
         - "subnet-abcd1234"
     wait_complete: true
+    wait_timeout: 1800
   register: task_output
 """
 
@@ -537,6 +544,7 @@ except ImportError:
 
 from ansible_collections.amazon.aws.plugins.module_utils.exceptions import AnsibleAWSError
 from ansible_collections.amazon.aws.plugins.module_utils.tagging import ansible_dict_to_boto3_tag_list
+from ansible_collections.amazon.aws.plugins.module_utils.waiter import custom_waiter_config
 
 from ansible_collections.community.aws.plugins.module_utils.ecs import describe_tasks
 from ansible_collections.community.aws.plugins.module_utils.ecs import format_network_configuration
@@ -572,7 +580,11 @@ def _wait_for_tasks(
     task_arns = [task["taskArn"] for task in tasks]
     waiter = client.get_waiter(waiter_name)
     try:
-        waiter.wait(cluster=module.params["cluster"], tasks=task_arns)
+        waiter.wait(
+            cluster=module.params["cluster"],
+            tasks=task_arns,
+            WaiterConfig=custom_waiter_config(module.params["wait_timeout"], default_pause=6),
+        )
     except botocore.exceptions.WaiterError as e:
         state = "stop" if waiter_name == "tasks_stopped" else "run"
         result = tasks[0] if module.params["operation"] == "stop" else tasks
@@ -675,6 +687,7 @@ def main() -> None:
         tags=dict(required=False, type="dict", aliases=["resource_tags"]),
         wait=dict(required=False, default=False, type="bool"),
         wait_complete=dict(required=False, default=False, type="bool"),
+        wait_timeout=dict(required=False, default=600, type="int"),
     )
 
     module = AnsibleAWSModule(
