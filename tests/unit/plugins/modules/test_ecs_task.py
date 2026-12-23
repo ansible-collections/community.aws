@@ -78,8 +78,10 @@ def _task(desired="RUNNING", last="RUNNING"):
     return dict(taskArn=TASK, desiredStatus=desired, lastStatus=last)
 
 
-def _waiter_error():
-    return botocore.exceptions.WaiterError(name="waiter", reason="Max attempts exceeded", last_response={})
+def _waiter_error(last_response=None):
+    return botocore.exceptions.WaiterError(
+        name="waiter", reason="Max attempts exceeded", last_response=last_response or {}
+    )
 
 
 def _run(func, *args):
@@ -200,10 +202,10 @@ def test_wait_uses_running_waiter(client, module, operation):
 
     client.get_waiter.assert_called_once_with("tasks_running")
     client.get_waiter.return_value.wait.assert_called_once_with(
-        cluster=CLUSTER, tasks=[TASK], WaiterConfig={"Delay": 6, "MaxAttempts": 11}
+        cluster=CLUSTER, tasks=[TASK], include=["TAGS"], WaiterConfig={"Delay": 6, "MaxAttempts": 11}
     )
-    client.describe_tasks.assert_not_called()
-    assert result["task"] == [{"taskArn": TASK}]
+    client.describe_tasks.assert_called_once_with(cluster=CLUSTER, tasks=[TASK], include=["TAGS"])
+    assert result["task"] == [_task()]
 
 
 @pytest.mark.parametrize("wait", [False, True])
@@ -286,12 +288,14 @@ def test_stop_check_mode_returns_the_task(client, stop_module):
 @pytest.mark.parametrize("wait", [False, True])
 def test_stop_running_task(client, stop_module, wait):
     stop_module.params["wait"] = wait
-    _describe(client, _task())
+    stopped = _task("STOPPED", "STOPPED")
+    client.describe_tasks.side_effect = [{"tasks": [_task()]}, {"tasks": [stopped]}]
     client.stop_task.return_value = {"task": _task("STOPPED")}
 
     result = _run(ecs_task._stop_task, client, stop_module)
 
-    assert result == dict(changed=True, msg=f"Stopped task {TASK}.", task=_task("STOPPED"))
+    expected = stopped if wait else _task("STOPPED")
+    assert result == dict(changed=True, msg=f"Stopped task {TASK}.", task=expected)
     assert client.get_waiter.called is wait
 
 
@@ -330,6 +334,21 @@ def test_stop_already_stopping_waiter_error(client, stop_module):
 
     assert result["changed"] is False
     assert result["task"] == _task("STOPPED", "STOPPING")
+
+
+@pytest.mark.parametrize("operation,state", [("run", "run"), ("stop", "stop")])
+def test_waiter_error_returns_the_current_tasks(client, module, operation, state):
+    module.params.update(operation=operation, task=TASK, wait=True)
+    current = dict(_task("STOPPED", "STOPPED"), stoppedReason="CannotPullContainerError")
+    client.get_waiter.return_value.wait.side_effect = _waiter_error({"tasks": [current]})
+    client.stop_task.return_value = {"task": _task("STOPPED")}
+    args = (client, module) if operation == "stop" else (client, MagicMock(), module)
+    func = ecs_task._stop_task if operation == "stop" else ecs_task._launch_tasks
+
+    result = _fail(func, *args)
+
+    assert result["msg"] == f"Failed waiting for the task(s) to {state} (CannotPullContainerError)"
+    assert result["task"] == (current if operation == "stop" else [current])
 
 
 def test_stop_waiter_error(client, stop_module):

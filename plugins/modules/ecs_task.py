@@ -576,22 +576,31 @@ def _wait_for_tasks(
     tasks: List[Dict[str, Any]],
     changed: bool = True,
     failures: Optional[List[Dict[str, Any]]] = None,
-) -> None:
+) -> List[Dict[str, Any]]:
+    """Waits for the tasks and returns their state after the wait."""
+    cluster = module.params["cluster"]
     task_arns = [task["taskArn"] for task in tasks]
     waiter = client.get_waiter(waiter_name)
     try:
         waiter.wait(
-            cluster=module.params["cluster"],
+            cluster=cluster,
             tasks=task_arns,
+            # Passed on to DescribeTasks, so that the last response of a failed wait has the tags
+            include=["TAGS"],
             WaiterConfig=custom_waiter_config(module.params["wait_timeout"], default_pause=6),
         )
     except botocore.exceptions.WaiterError as e:
+        tasks = (e.last_response or {}).get("tasks") or tasks
         state = "stop" if waiter_name == "tasks_stopped" else "run"
+        msg = f"Failed waiting for the task(s) to {state}"
+        reasons = sorted({task["stoppedReason"] for task in tasks if task.get("stoppedReason")})
+        if reasons:
+            msg += f" ({', '.join(reasons)})"
         result = tasks[0] if module.params["operation"] == "stop" else tasks
         # Only operation=run and operation=start have placement failures to report
         extra = {} if failures is None else dict(failures=failures)
-        msg = f"Failed waiting for the task(s) to {state}"
         module.fail_json_aws(e, msg=msg, changed=changed, task=result, **extra)
+    return describe_tasks(client, cluster, task_arns)["tasks"]
 
 
 def _launch_tasks(client, ec2_client, module) -> None:
@@ -627,10 +636,9 @@ def _launch_tasks(client, ec2_client, module) -> None:
 
     if module.params["wait_complete"]:
         # Waiting for STOPPED alone also covers the tasks that fail before reaching RUNNING
-        _wait_for_tasks(client, module, "tasks_stopped", tasks, failures=failures)
-        tasks = describe_tasks(client, module.params["cluster"], [task["taskArn"] for task in tasks])["tasks"]
+        tasks = _wait_for_tasks(client, module, "tasks_stopped", tasks, failures=failures)
     elif module.params["wait"]:
-        _wait_for_tasks(client, module, "tasks_running", tasks, failures=failures)
+        tasks = _wait_for_tasks(client, module, "tasks_running", tasks, failures=failures)
 
     module.exit_json(changed=True, msg=msg, task=tasks, failures=failures)
 
@@ -649,8 +657,7 @@ def _stop_task(client, module) -> None:
     task = response["tasks"][0]
     if task.get("desiredStatus") == "STOPPED":
         if task.get("lastStatus") != "STOPPED" and module.params["wait"] and not module.check_mode:
-            _wait_for_tasks(client, module, "tasks_stopped", [task], changed=False)
-            task = describe_tasks(client, cluster, [task_id])["tasks"][0]
+            task = _wait_for_tasks(client, module, "tasks_stopped", [task], changed=False)[0]
         msg = f"Task {task_id} is already stopped or stopping."
         module.exit_json(changed=False, msg=msg, task=task)
 
@@ -659,7 +666,7 @@ def _stop_task(client, module) -> None:
 
     task = stop_task(client, cluster, task_id)
     if module.params["wait"]:
-        _wait_for_tasks(client, module, "tasks_stopped", [task])
+        task = _wait_for_tasks(client, module, "tasks_stopped", [task])[0]
 
     module.exit_json(changed=True, msg=f"Stopped task {task_id}.", task=task)
 
