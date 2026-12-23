@@ -1,0 +1,19 @@
+minor_changes:
+  - ecs_task - Move the ECS task API calls into ``module_utils/ecs.py`` and use the ``AWSErrorHandler`` error handling pattern.
+  - ecs_task - Add type hints, semantic markup and a complete ``RETURN`` block.
+  - ecs_task - Add the ``wait_timeout`` option.
+  - ecs_task - Return a ``msg`` describing what was done, or what would have been done in check mode, and always return ``task``.
+  - ecs_task - When waiting fails, return the current state of the tasks and include their ``stoppedReason`` in ``msg``.
+  - ecs_task - No longer check the ``taskLongArnFormat`` account setting before tagging, ``ecs:ListAccountSettings`` is not needed any more.
+  - ecs_service - Share the network configuration handling with ``ecs_task``.
+breaking_changes:
+  - ecs_task - The ``network_configuration`` suboptions are now defined, so their types are validated and unknown keys are rejected.
+  - ecs_task - ``operation=stop`` now requires the ``ecs:DescribeTasks`` permission, also when ``wait=false``. ``ecs:ListTasks`` is not needed any more.
+  - ecs_task - ``operation=run`` and ``operation=start`` now fail when ECS could not place any task, instead of reporting a change. The placement failures are returned in ``failures``.
+bugfixes:
+  - ecs_task - Fix ``wait=true`` returning the tasks as they were before the wait.
+  - ecs_task - Fix ``operation=start`` failing with a traceback when ``task`` is not set.
+  - ecs_task - Fix ``operation=run`` failing when ``count`` or ``started_by`` is not set.
+  - ecs_task - Fix ``operation=stop`` reporting a change when the task is already stopped, and failing when the task does not exist.
+  - ecs_task - Fix ``wait`` being ignored when ``operation=start``.
+  - ecs_task - Fix ``wait_complete`` returning the tasks without their tags.
