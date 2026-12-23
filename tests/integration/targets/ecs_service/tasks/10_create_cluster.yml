@@ -1,4 +1,4 @@
-# cluster "{{ ecs_cluster_name }}" is used for the ecs_service and ecs_task tests
+# cluster "{{ ecs_cluster_name }}" is used for the ecs_service tests
 # The ecs_cluster module is tested in its own target.
 - name: create an ECS cluster
   ecs_cluster:

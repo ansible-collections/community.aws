@@ -1,0 +1,51 @@
+---
+cluster_name: "{{ resource_prefix }}-task"
+missing_cluster_name: "{{ resource_prefix }}-missing"
+family: "{{ resource_prefix }}-ecs-task"
+network_name: "{{ resource_prefix }}_ecs_task"
+security_group_name: "{{ resource_prefix }}_ecs_task-sg"
+
+# VPC CIDR allocation - randomised to avoid conflicts
+vpc_cidr: 10.{{ 256 | random(seed=resource_prefix) }}.233.0/24
+
+execution_role_name: "ansible-test-ecsTaskExec-{{ tiny_prefix }}"
+instance_role_name: "ansible-test-ecsTaskInstance-{{ tiny_prefix }}"
+
+busybox_image: "public.ecr.aws/docker/library/busybox:latest"
+
+fargate_network:
+  subnets: ["{{ setup_subnet.subnet.id }}"]
+  security_groups: ["{{ setup_sg.group_id }}"]
+  assign_public_ip: true
+
+# Keys are the family suffixes
+fargate_definitions:
+  long:
+    image: "{{ busybox_image }}"
+    command: "sleep 600"
+  ok:
+    image: "{{ busybox_image }}"
+    command: "exit 0"
+  fail:
+    image: "{{ busybox_image }}"
+    command: "exit 42"
+  invalid:
+    image: "public.ecr.aws/docker/library/busybox:nonexistent-tag-xyz-12345"
+    command: "exit 0"
+
+ec2_definitions:
+  ec2-long:
+    memory: 128
+    command: "sleep 600"
+  ec2-ok:
+    memory: 128
+    command: "exit 0"
+  ec2-huge:
+    memory: 30000
+    command: "exit 0"
+
+missing_task_arn: >-
+  {{ setup_cluster.cluster.clusterArn | replace(':cluster/', ':task/') }}/0123456789abcdef0123456789abcdef
+ecs_user_data: |
+  #!/bin/bash
+  echo ECS_CLUSTER={{ cluster_name }} >> /etc/ecs/ecs.config

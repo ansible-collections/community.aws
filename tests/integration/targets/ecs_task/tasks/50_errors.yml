@@ -1,0 +1,70 @@
+---
+- name: Run a task on a cluster that does not exist
+  community.aws.ecs_task:
+    operation: run
+    cluster: "{{ missing_cluster_name }}"
+    task_definition: "{{ family }}-ec2-ok"
+  register: error_cluster
+  ignore_errors: true
+
+- name: Stop a task on a cluster that does not exist
+  community.aws.ecs_task:
+    operation: stop
+    cluster: "{{ missing_cluster_name }}"
+    task_definition: "{{ family }}-ec2-ok"
+    task: "{{ missing_task_arn }}"
+  register: error_stop_cluster
+  ignore_errors: true
+
+- name: Run a task definition that does not exist
+  community.aws.ecs_task:
+    operation: run
+    cluster: "{{ cluster_name }}"
+    task_definition: "{{ family }}-missing"
+  register: error_definition
+  ignore_errors: true
+
+- name: Start a task without container instances
+  community.aws.ecs_task:
+    operation: start
+    cluster: "{{ cluster_name }}"
+    task_definition: "{{ family }}-ec2-ok"
+  register: error_required
+  ignore_errors: true
+
+- name: Run a task with a network configuration without subnets
+  community.aws.ecs_task:
+    operation: run
+    cluster: "{{ cluster_name }}"
+    task_definition: "{{ family }}-ok"
+    network_configuration:
+      assign_public_ip: true
+  register: error_subnets
+  ignore_errors: true
+
+- name: Run a task with a security group that does not exist
+  community.aws.ecs_task:
+    operation: run
+    cluster: "{{ cluster_name }}"
+    task_definition: "{{ family }}-ok"
+    network_configuration:
+      subnets: "{{ fargate_network.subnets }}"
+      security_groups: ["{{ security_group_name }}-missing"]
+  register: error_group
+  ignore_errors: true
+
+- name: Check the errors
+  assert:
+    that:
+      - error_cluster is failed
+      - "'Failed to run task' in error_cluster.msg"
+      - error_stop_cluster is failed
+      - "'Failed to describe tasks' in error_stop_cluster.msg"
+      - error_definition is failed
+      - "'Failed to run task' in error_definition.msg"
+      - error_required is failed
+      - "'container_instances' in error_required.msg"
+      - error_subnets is failed
+      - "'must include subnets' in error_subnets.msg"
+      - error_group is failed
+      - "'look up security groups' in error_group.msg"

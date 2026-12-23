@@ -1,0 +1,106 @@
+---
+- name: Create the ECS cluster
+  community.aws.ecs_cluster:
+    name: "{{ cluster_name }}"
+    state: present
+  register: setup_cluster
+
+- name: Create the task execution role
+  amazon.aws.iam_role:
+    name: "{{ execution_role_name }}"
+    assume_role_policy_document: "{{ lookup('file', 'ecs-trust-policy.json') }}"
+    state: present
+    managed_policy:
+      - AmazonECSTaskExecutionRolePolicy
+    wait: true
+  register: execution_role
+
+- name: Create an IAM role for the ECS container instance
+  amazon.aws.iam_role:
+    name: "{{ instance_role_name }}"
+    assume_role_policy_document: "{{ lookup('file', 'ec2-trust-policy.json') }}"
+    state: present
+    managed_policy:
+      - arn:aws:iam::aws:policy/service-role/AmazonEC2ContainerServiceforEC2Role
+    wait: true
+
+- name: Create an IAM instance profile for the ECS container instance
+  amazon.aws.iam_instance_profile:
+    name: "{{ instance_role_name }}"
+    role: "{{ instance_role_name }}"
+    state: present
+
+- name: Create a VPC
+  amazon.aws.ec2_vpc_net:
+    cidr_block: "{{ vpc_cidr }}"
+    state: present
+    name: "{{ network_name }}"
+  register: setup_vpc
+
+- name: Create a subnet
+  amazon.aws.ec2_vpc_subnet:
+    az: "{{ aws_region }}a"
+    tags:
+      Name: "{{ network_name }}-subnet"
+    vpc_id: "{{ setup_vpc.vpc.id }}"
+    cidr: "{{ vpc_cidr }}"
+    state: present
+  register: setup_subnet
+
+- name: Create an internet gateway
+  amazon.aws.ec2_vpc_igw:
+    vpc_id: "{{ setup_vpc.vpc.id }}"
+    state: present
+  register: setup_igw
+
+- name: Route the subnet to the internet gateway
+  amazon.aws.ec2_vpc_route_table:
+    vpc_id: "{{ setup_vpc.vpc.id }}"
+    tags:
+      Name: "{{ network_name }}-rt"
+    subnets:
+      - "{{ setup_subnet.subnet.id }}"
+    routes:
+      - dest: 0.0.0.0/0
+        gateway_id: "{{ setup_igw.gateway_id }}"
+    state: present
+
+- name: Create a security group that allows no inbound traffic
+  amazon.aws.ec2_security_group:
+    name: "{{ security_group_name }}"
+    description: Created by Ansible integration tests
+    state: present
+    vpc_id: "{{ setup_vpc.vpc.id }}"
+    rules: []
+  register: setup_sg
+
+- name: Create the Fargate task definitions
+  community.aws.ecs_taskdefinition:
+    family: "{{ family }}-{{ item.key }}"
+    containers:
+      - name: app
+        image: "{{ item.value.image }}"
+        essential: true
+        command: ["sh", "-c", "{{ item.value.command }}"]
+        memory: 512
+    network_mode: awsvpc
+    launch_type: FARGATE
+    cpu: 256
+    memory: 512
+    execution_role_arn: "{{ execution_role.iam_role.arn }}"
+    state: present
+  loop: "{{ fargate_definitions | dict2items }}"
+  register: setup_fargate_definitions
+
+- name: Create the EC2 task definitions
+  community.aws.ecs_taskdefinition:
+    family: "{{ family }}-{{ item.key }}"
+    containers:
+      - name: app
+        image: "{{ busybox_image }}"
+        essential: true
+        command: ["sh", "-c", "{{ item.value.command }}"]
+        memory: "{{ item.value.memory }}"
+    state: present
+  loop: "{{ ec2_definitions | dict2items }}"
+  register: setup_ec2_definitions
