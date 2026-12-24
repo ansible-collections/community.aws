@@ -1,0 +1,4 @@
+---
+bugfixes:
+  - mq_broker - find brokers by name when the account has more than 100 brokers.
+  - mq_broker_info - find brokers by name when the account has more than 100 brokers.

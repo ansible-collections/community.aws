@@ -379,13 +379,12 @@ def get_latest_engine_version(conn, module, engine_type):
 def get_broker_id(conn, module):
     try:
         broker_name = module.params["broker_name"]
-        broker_id = None
-        response = conn.list_brokers(MaxResults=100)
-        for broker in response["BrokerSummaries"]:
-            if broker["BrokerName"] == broker_name:
-                broker_id = broker["BrokerId"]
-                break
-        return broker_id
+        paginator = conn.get_paginator("list_brokers")
+        for page in paginator.paginate():
+            for broker in page["BrokerSummaries"]:
+                if broker["BrokerName"] == broker_name:
+                    return broker["BrokerId"]
+        return None
     except (botocore.exceptions.ClientError, botocore.exceptions.BotoCoreError) as e:
         module.fail_json_aws(e, msg="Couldn't list broker brokers.")
 
@@ -405,7 +404,7 @@ def wait_for_status(conn, module):
     done = False
 
     paginator = conn.get_paginator("list_brokers")
-    page_iterator = paginator.paginate(PaginationConfig={"MaxItems": 100, "PageSize": 100, "StartingToken": ""})
+    page_iterator = paginator.paginate(PaginationConfig={"PageSize": 100})
     wait_timeout = time() + timeout
 
     while wait_timeout > time():
