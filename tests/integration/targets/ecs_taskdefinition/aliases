@@ -1,0 +1,5 @@
+cloud/aws
+
+time=10m
+
+ecs_taskdefinition_info

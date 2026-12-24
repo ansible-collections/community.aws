@@ -1,5 +1,4 @@
 #!/usr/bin/python
-# -*- coding: utf-8 -*-
 
 # Copyright: Ansible Project
 # GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
@@ -8,12 +7,16 @@ DOCUMENTATION = r"""
 ---
 module: ecs_taskdefinition_info
 version_added: 1.0.0
-short_description: Describe a task definition in ECS
-notes:
-    - For details of the parameters and returns see
-      U(http://boto3.readthedocs.io/en/latest/reference/services/ecs.html#ECS.Client.describe_task_definition)
+short_description: Describe ECS task definitions
 description:
-    - Describes a task definition in ECS.
+    - Describes Amazon Elastic Container Service (ECS) task definitions.
+notes:
+    - This module requires the C(ecs:DescribeTaskDefinition) IAM permission, and C(ecs:ListTaskDefinitions) when
+      O(task_definition) is not set.
+    - When O(task_definition) is not set, the module makes one API call per task definition, which can be slow in
+      regions with many task definitions.
+    - Before release 13.0.0, the module returned the keys of a single task definition at the top level of the
+      result. They are now returned as RV(taskdefinitions[0]).
 author:
     - Gustavo Maia (@gurumaia)
     - Mark Chance (@Java1Guy)
@@ -21,9 +24,22 @@ author:
 options:
     task_definition:
         description:
-            - The name of the task definition to get details for
-        required: true
+            - The task definition to describe, as a family (its latest V(ACTIVE) revision), as C(family:revision)
+              or as an ARN.
+            - When not set, every V(ACTIVE) task definition is described.
+            - Before release 13.0.0, this option was required.
+        required: false
         type: str
+        aliases: ["name"]
+attributes:
+    check_mode:
+        description: The module only reads task definitions, so check mode is supported.
+        support: full
+    diff_mode:
+        description: Will not show differences when run in diff mode.
+        support: none
+seealso:
+    - module: community.aws.ecs_taskdefinition
 extends_documentation_fragment:
     - amazon.aws.common.modules
     - amazon.aws.region.modules
@@ -33,345 +49,454 @@ extends_documentation_fragment:
 EXAMPLES = r"""
 # Note: These examples do not set authentication details, see the AWS Guide for details.
 
-- community.aws.ecs_taskdefinition_info:
-    task_definition: test-td
+- name: Describe the latest ACTIVE revision of a family
+  community.aws.ecs_taskdefinition_info:
+    task_definition: "test-td"
+  register: result
+
+- name: Describe a revision
+  community.aws.ecs_taskdefinition_info:
+    task_definition: "test-td:3"
+
+- name: Describe every ACTIVE task definition
+  community.aws.ecs_taskdefinition_info:
+  register: all_task_definitions
 """
 
 RETURN = r"""
-container_definitions:
-    description: Returns a list of complex objects representing the containers
-    returned: success
-    type: complex
+taskdefinitions:
+    description:
+        - The task definitions, with their keys in snake_case.
+        - The keys of RV(taskdefinitions[].tags), RV(taskdefinitions[].container_definitions[].docker_labels)
+          and of the C(options) of the log and FireLens configurations are returned as set.
+        - An empty list when the task definition does not exist.
+    returned: always
+    type: list
+    elements: dict
+    version_added: 13.0.0
     contains:
-        name:
-            description: The name of a container.
+        task_definition_arn:
+            description: "The ARN of the task definition."
             returned: always
             type: str
-        image:
-            description: The image used to start a container.
+            sample: "arn:aws:ecs:us-east-1:123456789012:task-definition/nginx:1"
+        family:
+            description: "The family of the task definition."
             returned: always
             type: str
-        cpu:
-            description: The number of cpu units reserved for the container.
+            sample: "nginx"
+        revision:
+            description: "The revision of the task definition in its family."
             returned: always
             type: int
-        memoryReservation:
-            description: The soft limit (in MiB) of memory to reserve for the container.
-            returned: when present
-            type: int
-        links:
-            description: Links to other containers.
-            returned: when present
-            type: str
-        portMappings:
-            description: The list of port mappings for the container.
+            sample: 1
+        status:
+            description: "The status of the task definition, V(ACTIVE), V(INACTIVE) or V(DELETE_IN_PROGRESS)."
             returned: always
-            type: complex
-            contains:
-                containerPort:
-                    description: The port number on the container.
-                    returned: when present
-                    type: int
-                hostPort:
-                    description: The port number on the container instance to reserve for your container.
-                    returned: when present
-                    type: int
-                protocol:
-                    description: The protocol used for the port mapping.
-                    returned: when present
-                    type: str
-        essential:
-            description: Whether this is an essential container or not.
-            returned: always
-            type: bool
-        entryPoint:
-            description: The entry point that is passed to the container.
-            returned: when present
             type: str
-        command:
-            description: The command that is passed to the container.
-            returned: when present
-            type: str
-        environment:
-            description: The environment variables to pass to a container.
+            sample: "ACTIVE"
+        container_definitions:
+            description: "The container definitions of the task."
             returned: always
-            type: complex
+            type: list
+            elements: dict
             contains:
                 name:
-                    description: The name of the environment variable.
-                    returned: when present
+                    description: "The name of the container."
                     type: str
-                value:
-                    description: The value of the environment variable.
-                    returned: when present
+                    sample: "web"
+                image:
+                    description: "The image used to start the container."
                     type: str
-        mountPoints:
-            description: The mount points for data volumes in your container.
-            returned: always
-            type: complex
-            contains:
-                sourceVolume:
-                    description: The name of the volume to mount.
-                    returned: when present
-                    type: str
-                containerPath:
-                    description: The path on the container to mount the host volume at.
-                    returned: when present
-                    type: str
-                readOnly:
-                    description: If this value is true , the container has read-only access to the volume.
-                      If this value is false , then the container can write to the volume.
-                    returned: when present
-                    type: bool
-        volumesFrom:
-            description: Data volumes to mount from another container.
-            returned: always
-            type: complex
-            contains:
-                sourceContainer:
-                    description: The name of another container within the same task definition to mount volumes from.
-                    returned: when present
-                    type: str
-                readOnly:
-                    description: If this value is true , the container has read-only access to the volume.
-                      If this value is false , then the container can write to the volume.
-                    returned: when present
-                    type: bool
-        hostname:
-            description: The hostname to use for your container.
-            returned: when present
-            type: str
-        user:
-            description: The user name to use inside the container.
-            returned: when present
-            type: str
-        workingDirectory:
-            description: The working directory in which to run commands inside the container.
-            returned: when present
-            type: str
-        disableNetworking:
-            description: When this parameter is true, networking is disabled within the container.
-            returned: when present
-            type: bool
-        privileged:
-            description: When this parameter is true, the container is given elevated
-              privileges on the host container instance (similar to the root user).
-            returned: when present
-            type: bool
-        readonlyRootFilesystem:
-            description: When this parameter is true, the container is given read-only access to its root file system.
-            returned: when present
-            type: bool
-        dnsServers:
-            description: A list of DNS servers that are presented to the container.
-            returned: when present
-            type: str
-        dnsSearchDomains:
-            description: A list of DNS search domains that are presented to the container.
-            returned: when present
-            type: str
-        extraHosts:
-            description: A list of hostnames and IP address mappings to append to the /etc/hosts file on the container.
-            returned: when present
-            type: complex
-            contains:
-                hostname:
-                    description: The hostname to use in the /etc/hosts entry.
-                    returned: when present
-                    type: str
-                ipAddress:
-                    description: The IP address to use in the /etc/hosts entry.
-                    returned: when present
-                    type: str
-        dockerSecurityOptions:
-            description: A list of strings to provide custom labels for SELinux and AppArmor multi-level security systems.
-            returned: when present
-            type: str
-        dockerLabels:
-            description: A key/value map of labels to add to the container.
-            returned: when present
-            type: str
-        ulimits:
-            description: A list of ulimits to set in the container.
-            returned: when present
-            type: complex
-            contains:
-                name:
-                    description: The type of the ulimit .
-                    returned: when present
-                    type: str
-                softLimit:
-                    description: The soft limit for the ulimit type.
-                    returned: when present
-                    type: int
-                hardLimit:
-                    description: The hard limit for the ulimit type.
-                    returned: when present
-                    type: int
-        logConfiguration:
-            description: The log configuration specification for the container.
-            returned: when present
-            type: str
-        options:
-            description: The configuration options to send to the log driver.
-            returned: when present
-            type: str
-        healthCheck:
-            description: The container health check command and associated configuration parameters for the container.
-            returned: when present
-            type: dict
-            contains:
-                command:
-                    description: A string array representing the command that the container runs to determine if it is healthy.
-                    type: list
-                interval:
-                    description: The time period in seconds between each health check execution.
-                    type: int
-                timeout:
-                    description: The time period in seconds to wait for a health check to succeed before it is considered a failure.
-                    type: int
-                retries:
-                    description: The number of times to retry a failed health check before the container is considered unhealthy.
-                    type: int
-                startPeriod:
-                    description: The optional grace period to provide containers time to bootstrap before failed.
-                    type: int
-        resourceRequirements:
-            description: The type and amount of a resource to assign to a container.
-            returned: when present
-            type: dict
-            contains:
-                value:
-                    description: The value for the specified resource type.
-                    type: str
-                type:
-                    description: The type of resource to assign to a container.
-                    type: str
-        systemControls:
-            description: A list of namespaced kernel parameters to set in the container.
-            returned: when present
-            type: dict
-            contains:
-                namespace:
-                    description: TThe namespaced kernel.
-                    type: str
-                value:
-                    description: The value for the namespaced kernel.
-                    type: str
-        firelensConfiguration:
-            description: The FireLens configuration for the container.
-            returned: when present
-            type: dict
-            contains:
-                type:
-                    description: The log router.
-                    type: str
-                options:
-                    description: The options to use when configuring the log router.
+                    sample: "nginx:latest"
+                repository_credentials:
+                    description: "The private repository authentication credentials."
+                    returned: when set
                     type: dict
-family:
-    description: The family of your task definition, used as the definition name
-    returned: always
-    type: str
-task_definition_arn:
-    description: ARN of the task definition
-    returned: always
-    type: str
-task_role_arn:
-    description: The ARN of the IAM role that containers in this task can assume
-    returned: when role is set
-    type: str
-network_mode:
-    description: Network mode for the containers
-    returned: always
-    type: str
-revision:
-    description: Revision number that was queried
-    returned: always
-    type: int
-volumes:
-    description: The list of volumes in a task
-    returned: always
-    type: complex
-    contains:
-        name:
-            description: The name of the volume.
-            returned: when present
+                    sample: {"credentials_parameter": "arn:aws:secretsmanager:us-east-1:123456789012:secret:registry"}
+                cpu:
+                    description: "The number of CPU units reserved for the container."
+                    type: int
+                    sample: 0
+                memory:
+                    description: "The hard limit (in MiB) of memory for the container."
+                    returned: when set
+                    type: int
+                    sample: 512
+                memory_reservation:
+                    description: "The soft limit (in MiB) of memory reserved for the container."
+                    returned: when set
+                    type: int
+                    sample: 256
+                links:
+                    description: "The links to other containers."
+                    returned: when set
+                    type: list
+                    elements: str
+                    sample: ["db"]
+                port_mappings:
+                    description: "The port mappings of the container."
+                    type: list
+                    elements: dict
+                    sample: [{"container_port": 80, "host_port": 80, "protocol": "tcp"}]
+                essential:
+                    description: "Whether the task stops when this container stops."
+                    type: bool
+                    sample: true
+                restart_policy:
+                    description: "The restart policy of the container."
+                    returned: when set
+                    type: dict
+                    sample: {"enabled": true}
+                entry_point:
+                    description: "The entry point passed to the container."
+                    returned: when set
+                    type: list
+                    elements: str
+                    sample: ["sh", "-c"]
+                command:
+                    description: "The command passed to the container."
+                    returned: when set
+                    type: list
+                    elements: str
+                    sample: ["echo", "hello"]
+                environment:
+                    description: "The environment variables passed to the container."
+                    type: list
+                    elements: dict
+                    sample: [{"name": "PORT", "value": "8080"}]
+                environment_files:
+                    description: "The files containing environment variables passed to the container."
+                    returned: when set
+                    type: list
+                    elements: dict
+                    sample: [{"type": "s3", "value": "arn:aws:s3:::my-bucket/app.env"}]
+                mount_points:
+                    description: "The mount points for data volumes in the container."
+                    type: list
+                    elements: dict
+                    sample: [{"source_volume": "my-vol", "container_path": "/data"}]
+                volumes_from:
+                    description: "The data volumes mounted from other containers."
+                    type: list
+                    elements: dict
+                    sample: [{"source_container": "app", "read_only": false}]
+                linux_parameters:
+                    description: "The Linux-specific modifications applied to the container."
+                    returned: when set
+                    type: dict
+                    sample: {"init_process_enabled": true}
+                secrets:
+                    description: "The secrets passed to the container."
+                    returned: when set
+                    type: list
+                    elements: dict
+                    sample: [{"name": "API_KEY", "value_from": "arn:aws:ssm:us-east-1:123456789012:parameter/api_key"}]
+                depends_on:
+                    description: "The dependencies of the container for startup and shutdown."
+                    returned: when set
+                    type: list
+                    elements: dict
+                    sample: [{"container_name": "app", "condition": "START"}]
+                start_timeout:
+                    description: "The time (in seconds) to wait for the dependencies of the container to resolve."
+                    returned: when set
+                    type: int
+                    sample: 30
+                stop_timeout:
+                    description: "The time (in seconds) to wait before the container is killed if it does not exit on its own."
+                    returned: when set
+                    type: int
+                    sample: 30
+                version_consistency:
+                    description: "Whether the image tag is resolved to a digest when the task starts."
+                    returned: when set
+                    type: str
+                    sample: "enabled"
+                hostname:
+                    description: "The hostname of the container."
+                    returned: when set
+                    type: str
+                    sample: "web"
+                user:
+                    description: "The user used inside the container."
+                    returned: when set
+                    type: str
+                    sample: "nobody"
+                working_directory:
+                    description: "The working directory of the container."
+                    returned: when set
+                    type: str
+                    sample: "/app"
+                disable_networking:
+                    description: "Whether networking is disabled within the container."
+                    returned: when set
+                    type: bool
+                    sample: false
+                privileged:
+                    description: "Whether the container has elevated privileges on the host."
+                    returned: when set
+                    type: bool
+                    sample: false
+                readonly_root_filesystem:
+                    description: "Whether the root file system of the container is read-only."
+                    returned: when set
+                    type: bool
+                    sample: false
+                dns_servers:
+                    description: "The DNS servers presented to the container."
+                    returned: when set
+                    type: list
+                    elements: str
+                    sample: ["10.0.0.2"]
+                dns_search_domains:
+                    description: "The DNS search domains presented to the container."
+                    returned: when set
+                    type: list
+                    elements: str
+                    sample: ["example.com"]
+                extra_hosts:
+                    description: "The hostnames and IP addresses appended to C(/etc/hosts) in the container."
+                    returned: when set
+                    type: list
+                    elements: dict
+                    sample: [{"hostname": "db", "ip_address": "10.0.0.10"}]
+                docker_security_options:
+                    description: "The custom labels for SELinux and AppArmor multi-level security systems."
+                    returned: when set
+                    type: list
+                    elements: str
+                    sample: ["no-new-privileges"]
+                interactive:
+                    description: "Whether stdin is kept open for the container."
+                    returned: when set
+                    type: bool
+                    sample: false
+                pseudo_terminal:
+                    description: "Whether a TTY is allocated for the container."
+                    returned: when set
+                    type: bool
+                    sample: false
+                docker_labels:
+                    description: "The Docker labels of the container. Keys are returned as set."
+                    returned: when set
+                    type: dict
+                    sample: {"com.example.team": "platform"}
+                ulimits:
+                    description: "The ulimits set in the container."
+                    returned: when set
+                    type: list
+                    elements: dict
+                    sample: [{"name": "nofile", "soft_limit": 1024, "hard_limit": 2048}]
+                log_configuration:
+                    description: "The log configuration of the container. The keys of C(options) are returned as set."
+                    returned: when set
+                    type: dict
+                    sample: {"log_driver": "awslogs", "options": {"awslogs-group": "/ecs/app"}}
+                health_check:
+                    description: "The health check of the container, including the defaults applied by AWS."
+                    returned: when set
+                    type: dict
+                    sample: {"command": ["CMD-SHELL", "true"], "interval": 30, "timeout": 5, "retries": 3}
+                system_controls:
+                    description: "The namespaced kernel parameters set in the container."
+                    type: list
+                    elements: dict
+                    sample: [{"namespace": "net.core.somaxconn", "value": "1024"}]
+                resource_requirements:
+                    description: "The type and amount of resources assigned to the container."
+                    returned: when set
+                    type: list
+                    elements: dict
+                    sample: [{"type": "GPU", "value": "1"}]
+                firelens_configuration:
+                    description: "The FireLens configuration of the container. The keys of C(options) are returned as set."
+                    returned: when set
+                    type: dict
+                    sample: {"type": "fluentbit", "options": {"enable-ecs-log-metadata": "true"}}
+                credential_specs:
+                    description: "The Active Directory credential specifications of the container."
+                    returned: when set
+                    type: list
+                    elements: str
+                    sample: ["credentialspec:arn:aws:s3:::my-bucket/spec.json"]
+        task_role_arn:
+            description: "The ARN of the IAM role that the containers of the task can assume."
+            returned: when set
             type: str
-        host:
-            description: The contents of the host parameter determine whether your data volume
-              persists on the host container instance and where it is stored.
-            returned: when present
+            sample: "arn:aws:iam::123456789012:role/ecs-task"
+        execution_role_arn:
+            description: "The ARN of the task execution role."
+            returned: when set
+            type: str
+            sample: "arn:aws:iam::123456789012:role/ecs-task-execution"
+        network_mode:
+            description: "The Docker networking mode of the containers."
+            returned: when set
+            type: str
+            sample: "awsvpc"
+        volumes:
+            description: "The data volumes of the task."
+            returned: always
+            type: list
+            elements: dict
+            sample: [{"name": "my-vol", "host": {}}]
+        requires_attributes:
+            description: "The container instance attributes required by the task."
+            returned: when the task requires attributes
+            type: list
+            elements: dict
+            sample: [{"name": "com.amazonaws.ecs.capability.docker-remote-api.1.18"}]
+        placement_constraints:
+            description: "The placement constraints of the task."
+            returned: always
+            type: list
+            elements: dict
+            sample: [{"type": "memberOf", "expression": "attribute:ecs.instance-type =~ t3.*"}]
+        compatibilities:
+            description: "The launch types the task definition is compatible with."
+            returned: always
+            type: list
+            elements: str
+            sample: ["EC2", "FARGATE"]
+        requires_compatibilities:
+            description: "The launch types the task definition was validated against."
+            returned: when set
+            type: list
+            elements: str
+            sample: ["FARGATE"]
+        runtime_platform:
+            description: "The operating system and CPU architecture of the task."
+            returned: when set
+            type: dict
+            sample: {"cpu_architecture": "X86_64", "operating_system_family": "LINUX"}
+        cpu:
+            description: "The number of CPU units used by the task."
+            returned: when set
+            type: str
+            sample: "256"
+        memory:
+            description: "The amount (in MiB) of memory used by the task."
+            returned: when set
+            type: str
+            sample: "512"
+        inference_accelerators:
+            description: "The Elastic Inference accelerators of the task."
+            returned: when set
+            type: list
+            elements: dict
+            sample: []
+        pid_mode:
+            description: "The process namespace of the containers."
+            returned: when set
+            type: str
+            sample: "task"
+        ipc_mode:
+            description: "The IPC resource namespace of the containers."
+            returned: when set
+            type: str
+            sample: "task"
+        proxy_configuration:
+            description: "The App Mesh proxy configuration of the task."
+            returned: when set
+            type: dict
+            sample: {"type": "APPMESH", "container_name": "envoy"}
+        ephemeral_storage:
+            description: "The amount of ephemeral storage allocated for the task."
+            returned: when set
+            type: dict
+            sample: {"size_in_gi_b": 21}
+        enable_fault_injection:
+            description: "Whether fault injection is enabled for the task."
+            returned: when set
             type: bool
-        source_path:
-            description: The path on the host container instance that is presented to the container.
-            returned: when present
+            sample: false
+        registered_at:
+            description: "When the task definition was registered."
+            returned: always
             type: str
-status:
-    description: The status of the task definition
-    returned: always
-    type: str
-requires_attributes:
-    description: The container instance attributes required by your task
-    returned: when present
-    type: complex
-    contains:
-        name:
-            description: The name of the attribute.
-            returned: when present
+            sample: "2026-12-24T10:00:00+00:00"
+        registered_by:
+            description: "The principal that registered the task definition."
+            returned: always
             type: str
-        value:
-            description: The value of the attribute.
-            returned: when present
+            sample: "arn:aws:iam::123456789012:user/admin"
+        deregistered_at:
+            description: "When the task definition was deregistered."
+            returned: when the task definition is not V(ACTIVE)
             type: str
-        targetType:
-            description: The type of the target with which to attach the attribute.
-            returned: when present
+            sample: "2026-12-24T11:00:00+00:00"
+        delete_requested_at:
+            description: "When the deletion of the task definition was requested."
+            returned: when the task definition is V(DELETE_IN_PROGRESS)
             type: str
-        targetId:
-            description: The ID of the target.
-            returned: when present
-            type: str
-placement_constraints:
-    description: A list of placement constraint objects to use for tasks
-    returned: always
-    type: complex
-    contains:
-        type:
-            description: The type of constraint.
-            returned: when present
-            type: str
-        expression:
-            description: A cluster query language expression to apply to the constraint.
-            returned: when present
-            type: str
+            sample: "2026-12-24T11:00:00+00:00"
+        tags:
+            description: "The tags of the task definition."
+            returned: always
+            type: dict
+            sample: {"environment": "production"}
+            version_added: 13.0.0
 """
+
+from typing import Any
+from typing import Dict
+from typing import List
 
 try:
     import botocore
 except ImportError:
-    pass  # caught by AnsibleAWSModule
+    pass  # Handled by AnsibleAWSModule
 
-from ansible.module_utils.common.dict_transformations import camel_dict_to_snake_dict
+from ansible.module_utils.common.dict_transformations import _camel_to_snake
 
+from ansible_collections.amazon.aws.plugins.module_utils.exceptions import AnsibleAWSError
+
+from ansible_collections.community.aws.plugins.module_utils.ecs import get_task_definition
+from ansible_collections.community.aws.plugins.module_utils.ecs import list_task_definition_arns
 from ansible_collections.community.aws.plugins.module_utils.modules import AnsibleCommunityAWSModule as AnsibleAWSModule
 
+# Keys whose values hold user-defined keys, which are returned as set.
+USER_DEFINED_KEYS = ("dockerLabels", "options", "driverOpts", "labels", "tags")
 
-def main():
+
+def to_snake(value: Any) -> Any:
+    """camel_dict_to_snake_dict() only honours its ignore_list at the top level, not in nested dicts and lists."""
+    if isinstance(value, list):
+        return [to_snake(item) for item in value]
+    if isinstance(value, dict):
+        return {
+            _camel_to_snake(key): (item if key in USER_DEFINED_KEYS else to_snake(item)) for key, item in value.items()
+        }
+    return value
+
+
+def describe_task_definitions(client, module) -> List[Dict[str, Any]]:
+    name = module.params["task_definition"]
+    if name:
+        task_definitions = [get_task_definition(client, name)]
+    else:
+        task_definitions = [get_task_definition(client, arn) for arn in list_task_definition_arns(client)]
+    # A task definition can disappear between the list and the describe calls.
+    return [to_snake(task_definition) for task_definition in task_definitions if task_definition]
+
+
+def main() -> None:
     argument_spec = dict(
-        task_definition=dict(required=True, type="str"),
+        task_definition=dict(type="str", aliases=["name"]),
     )
 
     module = AnsibleAWSModule(argument_spec=argument_spec, supports_check_mode=True)
 
-    ecs = module.client("ecs")
-
     try:
-        ecs_td = ecs.describe_task_definition(taskDefinition=module.params["task_definition"])["taskDefinition"]
-    except botocore.exceptions.ClientError:
-        ecs_td = {}
+        client = module.client("ecs")
+        task_definitions = describe_task_definitions(client, module)
+    except (botocore.exceptions.ClientError, botocore.exceptions.BotoCoreError) as e:
+        module.fail_json_aws(e, msg="Failed to connect to AWS.")
+    except AnsibleAWSError as e:
+        module.fail_json_aws_error(e)
 
-    module.exit_json(changed=False, **camel_dict_to_snake_dict(ecs_td))
+    module.exit_json(changed=False, taskdefinitions=task_definitions)
 
 
 if __name__ == "__main__":

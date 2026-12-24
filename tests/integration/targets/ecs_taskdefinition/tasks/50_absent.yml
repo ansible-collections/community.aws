@@ -1,0 +1,78 @@
+---
+# Deregister ladder for one revision, by ARN.
+- name: Deregister a revision by ARN in check mode
+  ecs_taskdefinition:
+    arn: "{{ create.taskdefinition.taskDefinitionArn }}"
+    state: absent
+  check_mode: true
+  register: absent_check
+
+- name: Deregister a revision by ARN
+  ecs_taskdefinition:
+    arn: "{{ create.taskdefinition.taskDefinitionArn }}"
+    state: absent
+  register: absent
+
+- name: Deregister the revision again in check mode
+  ecs_taskdefinition:
+    arn: "{{ create.taskdefinition.taskDefinitionArn }}"
+    state: absent
+  check_mode: true
+  register: absent_idem_check
+
+- name: Deregister the revision again
+  ecs_taskdefinition:
+    arn: "{{ create.taskdefinition.taskDefinitionArn }}"
+    state: absent
+  register: absent_idem
+
+- name: Check the deregistration
+  assert:
+    that:
+      - absent_check is changed
+      - 'absent_check.msg == "Check mode: would have deregistered task definition " ~ td_family ~ ":" ~ create.taskdefinition.revision ~ "."'
+      - absent is changed
+      - absent.msg == "Deregistered task definition " ~ td_family ~ ":" ~ create.taskdefinition.revision ~ "."
+      - absent.taskdefinition.status == "INACTIVE"
+      - absent_idem_check is not changed
+      - absent_idem is not changed
+      - absent_idem.msg == "Task definition " ~ td_family ~ ":" ~ create.taskdefinition.revision ~ " is already INACTIVE."
+
+- name: Deregister a revision by family and revision
+  ecs_taskdefinition:
+    family: "{{ td_family }}"
+    revision: "{{ modify.taskdefinition.revision }}"
+    state: absent
+  register: absent_revision
+
+- name: Check that the revision was deregistered
+  assert:
+    that:
+      - absent_revision is changed
+      - absent_revision.taskdefinition.revision == modify.taskdefinition.revision
+      - absent_revision.taskdefinition.status == "INACTIVE"
+
+- name: Deregister a revision that does not exist in check mode
+  ecs_taskdefinition:
+    family: "{{ td_family_missing }}"
+    revision: 1
+    state: absent
+  check_mode: true
+  register: absent_missing_check
+
+- name: Deregister a revision that does not exist
+  ecs_taskdefinition:
+    family: "{{ td_family_missing }}"
+    revision: 1
+    state: absent
+  register: absent_missing
+
+- name: Check that there was nothing to deregister
+  assert:
+    that:
+      - item is not changed
+      - item.msg == "Task definition " ~ td_family_missing ~ ":1 does not exist."
+      - item.taskdefinition == {}
+  loop:
+    - "{{ absent_missing_check }}"
+    - "{{ absent_missing }}"

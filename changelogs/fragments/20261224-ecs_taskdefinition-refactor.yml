@@ -1,0 +1,27 @@
+breaking_changes:
+  - ecs_taskdefinition_info - The task definition is now returned as a list under ``taskdefinitions``, instead of its keys being returned at the top level of the result. A task definition that does not exist returns an empty list.
+  - ecs_taskdefinition - The ``runtime_platform`` option no longer defaults to ``operatingSystemFamily=LINUX`` and ``cpuArchitecture=X86_64``. When it is not set, no runtime platform is sent, so task definitions for the EC2 launch type can be registered without one (https://github.com/ansible-collections/community.aws/pull/2001). The first run after upgrading registers a new revision for task definitions that relied on the old default.
+minor_changes:
+  - ecs_taskdefinition - Move the ECS task definition API calls into ``module_utils/ecs.py`` and use the ``AWSErrorHandler`` error handling pattern.
+  - ecs_taskdefinition - Add type hints, semantic markup and a complete ``RETURN`` block.
+  - ecs_taskdefinition - Return a ``msg`` describing the changes made, or the changes that would have been made in check mode, and always return ``taskdefinition``.
+  - ecs_taskdefinition - The ``state`` option now defaults to ``present``, ``containers`` is only required with ``state=present``, and ``family`` has the alias ``name``.
+  - ecs_taskdefinition - Add the ``tags`` and ``purge_tags`` options. The tags of a matching revision are updated in place, without registering a new revision.
+  - ecs_taskdefinition - Add the ``delete`` option to delete task definitions with ``state=absent``, and the ``wait`` and ``wait_timeout`` options to wait for the deletion to complete (https://github.com/ansible-collections/community.aws/issues/2023).
+  - ecs_taskdefinition - With ``state=absent``, setting only ``family`` deregisters, or with ``delete=true`` deletes, every revision of the family. The new ``taskdefinitions`` return value lists them.
+  - ecs_taskdefinition - When several ``ACTIVE`` revisions match the requested properties, the newest one is returned instead of the oldest, and revisions are described only until a match is found.
+  - ecs_taskdefinition - Add the Windows Server 2016, 2004, 20H2 and 2025 values to the ``runtime_platform.operatingSystemFamily`` choices.
+  - ecs_taskdefinition_info - Add type hints, semantic markup and a complete ``RETURN`` block.
+  - ecs_taskdefinition_info - The ``task_definition`` option is now optional and has the alias ``name``. When it is not set, every ``ACTIVE`` task definition is returned (https://github.com/ansible-collections/community.aws/issues/2023).
+  - ecs_taskdefinition_info - Return the tags of the task definition.
+bugfixes:
+  - ecs_taskdefinition - Register a new revision when a list element of a container definition changes, for example an environment variable value. Such changes were ignored.
+  - ecs_taskdefinition - Register a new revision when ``execution_role_arn``, ``network_mode``, ``cpu``, ``memory``, ``placement_constraints`` or ``runtime_platform`` changes. Changes to these options were ignored.
+  - ecs_taskdefinition - Fix the module registering a new revision on every run when a container has ``secrets`` or a ``healthCheck``, when a role is given by name, when ``cpu`` or ``memory`` are given in vCPU or GB, or when a port mapping in ``awsvpc`` or ``host`` network mode has no ``hostPort`` (https://github.com/ansible-collections/community.aws/issues/45).
+  - ecs_taskdefinition - Fix the check of a pinned ``revision`` when the latest revision of the family is ``INACTIVE``.
+  - ecs_taskdefinition - Fail with a clear message instead of a traceback when listing, describing or deregistering task definitions fails, and no longer treat every error from describing a task definition as the task definition not existing.
+  - ecs_taskdefinition - Report ``devices`` as unsupported with the FARGATE launch type when ``devices`` is set, instead of when ``maxSwap`` is set.
+  - ecs_taskdefinition - Fix the documentation of ``containers``. ``entryPoint`` is a list, ``secrets`` use ``valueFrom``, ``options`` and ``secretOptions`` belong to ``logConfiguration``, ``dependsOn.condition`` is upper case, the module applies no defaults to ``healthCheck``, ``portMappings`` or ``readOnly``, and the sub-options are passed to AWS without being validated by the module. Document ``restartPolicy``, ``versionConsistency`` and ``credentialSpecs``.
+  - ecs_taskdefinition_info - Fail with a clear message when describing a task definition fails for another reason than the task definition not existing, instead of returning nothing.
+  - ecs_taskdefinition_info - Return the keys of ``dockerLabels``, of the log and FireLens configuration ``options`` and of the tags as they were set, instead of converting them to snake_case.
+  - ecs_taskdefinition_info - Fix the ``RETURN`` documentation, which listed the keys in camelCase although the module returns them in snake_case (https://github.com/ansible-collections/community.aws/issues/2421).

@@ -1,0 +1,95 @@
+---
+- name: Create two revisions in a family
+  ecs_taskdefinition:
+    family: "{{ td_family_bulk }}"
+    containers: "{{ td_containers }}"
+    force_create: true
+  loop: [1, 2]
+
+# Deregister every revision of a family.
+- name: Deregister a family in check mode
+  ecs_taskdefinition:
+    family: "{{ td_family_bulk }}"
+    state: absent
+  check_mode: true
+  register: family_check
+
+- name: Deregister a family
+  ecs_taskdefinition:
+    family: "{{ td_family_bulk }}"
+    state: absent
+  register: family
+
+- name: Deregister the family again
+  ecs_taskdefinition:
+    family: "{{ td_family_bulk }}"
+    state: absent
+  register: family_idem
+
+- name: Check the family deregistration
+  assert:
+    that:
+      - family_check is changed
+      - 'family_check.msg == "Check mode: would have deregistered 2 revision(s) of task definition family " ~ td_family_bulk ~ "."'
+      - family_check.taskdefinitions | length == 2
+      - family is changed
+      - family.msg == "Deregistered 2 revision(s) of task definition family " ~ td_family_bulk ~ "."
+      - family.taskdefinitions | map(attribute='status') | unique == ["INACTIVE"]
+      - family.taskdefinition == {}
+      - family_idem is not changed
+      - family_idem.msg == "No revisions of task definition family " ~ td_family_bulk ~ " to remove."
+
+# Delete every revision of a family.
+- name: Delete a family in check mode
+  ecs_taskdefinition:
+    family: "{{ td_family_bulk }}"
+    state: absent
+    delete: true
+  check_mode: true
+  register: family_delete_check
+
+- name: Delete a family
+  ecs_taskdefinition:
+    family: "{{ td_family_bulk }}"
+    state: absent
+    delete: true
+  register: family_delete
+
+- name: Delete the family again in check mode
+  ecs_taskdefinition:
+    family: "{{ td_family_bulk }}"
+    state: absent
+    delete: true
+  check_mode: true
+  register: family_delete_idem_check
+
+- name: Delete the family again
+  ecs_taskdefinition:
+    family: "{{ td_family_bulk }}"
+    state: absent
+    delete: true
+  register: family_delete_idem
+
+- name: Check the family deletion
+  assert:
+    that:
+      - family_delete_check is changed
+      - 'family_delete_check.msg == "Check mode: would have deleted 2 revision(s) of task definition family " ~ td_family_bulk ~ "."'
+      - family_delete is changed
+      - family_delete.msg == "Deleted 2 revision(s) of task definition family " ~ td_family_bulk ~ "."
+      - family_delete.taskdefinitions | map(attribute='status') | unique == ["DELETE_IN_PROGRESS"]
+      - family_delete_idem_check is not changed
+      - family_delete_idem is not changed
+
+- name: Remove a family that does not exist
+  ecs_taskdefinition:
+    family: "{{ td_family_missing }}"
+    state: absent
+    delete: true
+  register: family_missing
+
+- name: Check that there was nothing to remove
+  assert:
+    that:
+      - family_missing is not changed
+      - family_missing.taskdefinitions == []

@@ -1,0 +1,86 @@
+---
+# Delete ladder for one revision: ACTIVE -> deregistered and deleted.
+- name: Delete a revision in check mode
+  ecs_taskdefinition:
+    family: "{{ td_family }}"
+    revision: "{{ memory.taskdefinition.revision }}"
+    state: absent
+    delete: true
+  check_mode: true
+  register: delete_check
+
+- name: Delete a revision
+  ecs_taskdefinition:
+    family: "{{ td_family }}"
+    revision: "{{ memory.taskdefinition.revision }}"
+    state: absent
+    delete: true
+  register: delete
+
+- name: Delete the revision again in check mode
+  ecs_taskdefinition:
+    family: "{{ td_family }}"
+    revision: "{{ memory.taskdefinition.revision }}"
+    state: absent
+    delete: true
+  check_mode: true
+  register: delete_idem_check
+
+- name: Delete the revision again
+  ecs_taskdefinition:
+    family: "{{ td_family }}"
+    revision: "{{ memory.taskdefinition.revision }}"
+    state: absent
+    delete: true
+  register: delete_idem
+
+- name: Describe the deleted revision
+  ecs_taskdefinition_info:
+    task_definition: "{{ td_family }}:{{ memory.taskdefinition.revision }}"
+  register: delete_info
+
+- name: Check the deletion
+  assert:
+    that:
+      - delete_check is changed
+      - 'delete_check.msg == "Check mode: would have deregistered and deleted task definition " ~ td_family ~ ":" ~ memory.taskdefinition.revision ~ "."'
+      - delete is changed
+      - delete.msg == "Deregistered and deleted task definition " ~ td_family ~ ":" ~ memory.taskdefinition.revision ~ "."
+      - delete.taskdefinition.status == "DELETE_IN_PROGRESS"
+      - delete_idem_check is not changed
+      - delete_idem is not changed
+      - delete_idem.msg == "Task definition " ~ td_family ~ ":" ~ memory.taskdefinition.revision ~ " is already being deleted."
+      - delete_info.taskdefinitions == [] or delete_info.taskdefinitions[0].status == "DELETE_IN_PROGRESS"
+
+- name: Delete an INACTIVE revision
+  ecs_taskdefinition:
+    arn: "{{ create.taskdefinition.taskDefinitionArn }}"
+    state: absent
+    delete: true
+  register: delete_inactive
+
+- name: Check that the INACTIVE revision was only deleted
+  assert:
+    that:
+      - delete_inactive is changed
+      - delete_inactive.msg == "Deleted task definition " ~ td_family ~ ":" ~ create.taskdefinition.revision ~ "."
+
+# Deletion completes asynchronously and can take a long time, even for an unused revision.
+- name: Wait for the deletion with a short timeout
+  ecs_taskdefinition:
+    arn: "{{ create.taskdefinition.taskDefinitionArn }}"
+    state: absent
+    delete: true
+    wait: true
+    wait_timeout: 20
+  register: delete_wait
+  ignore_errors: true
+
+- name: Check that waiting either timed out or found the revision gone
+  assert:
+    that:
+      - delete_wait is not changed
+      - >-
+        (delete_wait is failed and delete_wait.msg.startswith("Timeout waiting for task definition"))
+        or (delete_wait is succeeded and delete_wait.msg.endswith("is already being deleted."))
+        or (delete_wait is succeeded and delete_wait.msg.endswith("does not exist."))

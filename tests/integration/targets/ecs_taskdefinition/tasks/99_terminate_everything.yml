@@ -1,0 +1,11 @@
+---
+- name: Delete every revision of the test families
+  ecs_taskdefinition:
+    family: "{{ item }}"
+    state: absent
+    delete: true
+  loop:
+    - "{{ td_family }}"
+    - "{{ td_family_options }}"
+    - "{{ td_family_bulk }}"
+  ignore_errors: true
