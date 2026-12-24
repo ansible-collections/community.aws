@@ -1,0 +1,11 @@
+minor_changes:
+  - ecs_cluster - Move the ECS cluster API calls into a new ``module_utils/ecs.py`` and use the ``AWSErrorHandler`` error handling pattern.
+  - ecs_cluster - Add type hints, semantic markup and a complete ``RETURN`` block.
+  - ecs_cluster - Return a ``msg`` describing the changes made, or the changes that would have been made in check mode, and always return ``cluster``.
+  - ecs_cluster - Add the ``tags`` and ``purge_tags`` options to manage cluster tags.
+bugfixes:
+  - ecs_cluster - Fix the module reporting a change on every run when a ``capacity_provider_strategy`` entry has no ``weight``.
+  - ecs_cluster - Fix the module reporting a change when ``capacity_providers`` are given in a different order than the existing ones.
+  - ecs_cluster - Fix ``state=has_instances`` reporting a change, and fail with a clear message when the cluster has no instances after the timeout.
+  - ecs_cluster - Fail with a clear message instead of a traceback when deleting a cluster that still has services or when the cluster is in a transitional or failed state.
+  - ecs_cluster - Retry updating the capacity providers while ECS is still applying a previous update, instead of failing with ``UpdateInProgressException``.

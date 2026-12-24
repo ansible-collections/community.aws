@@ -1,0 +1,34 @@
+---
+td_family: "{{ resource_prefix }}-td"
+td_family_options: "{{ resource_prefix }}-td-options"
+td_family_bulk: "{{ resource_prefix }}-td-bulk"
+td_family_missing: "{{ resource_prefix }}-td-missing"
+
+# Roles are only referenced, never assumed, so they do not need to exist.
+# CI grants iam:PassRole on ansible-test-* roles only.
+td_execution_role_name: "ansible-test-{{ tiny_prefix }}-td-exec"
+td_task_role_name: "ansible-test-{{ tiny_prefix }}-td-task"
+
+td_containers:
+  - name: "web"
+    image: "public.ecr.aws/docker/library/busybox:latest"
+    memory: 64
+    essential: true
+    command: ["sleep", "3600"]
+    environment:
+      - name: "STAGE"
+        value: "one"
+    portMappings:
+      - containerPort: 8080
+
+td_containers_modified:
+  - name: "web"
+    image: "public.ecr.aws/docker/library/busybox:latest"
+    memory: 64
+    essential: true
+    command: ["sleep", "3600"]
+    environment:
+      - name: "STAGE"
+        value: "two"
+    portMappings:
+      - containerPort: 8080

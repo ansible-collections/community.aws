@@ -300,7 +300,7 @@
 - name: assert that network mode is awsvpc
   assert:
     that:
-      - "ecs_taskdefinition_info.network_mode == 'awsvpc'"
+      - "ecs_taskdefinition_info.taskdefinitions[0].network_mode == 'awsvpc'"
 
 - name: create ECS service definition with network configuration
   ecs_service:

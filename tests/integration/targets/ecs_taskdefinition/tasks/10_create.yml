@@ -1,0 +1,118 @@
+---
+# Create ladder: check mode -> real -> idempotent check mode -> idempotent real
+- name: Create a task definition in check mode
+  ecs_taskdefinition:
+    family: "{{ td_family }}"
+    containers: "{{ td_containers }}"
+  check_mode: true
+  register: create_check
+
+- name: Check that a task definition would be registered
+  assert:
+    that:
+      - create_check is changed
+      - 'create_check.msg == "Check mode: would have registered task definition " ~ td_family ~ "."'
+      - create_check.taskdefinition.family == td_family
+
+- name: Check that nothing was registered
+  ecs_taskdefinition_info:
+    task_definition: "{{ td_family }}"
+  register: info_missing
+
+- name: Check that the info module returns an empty list for a missing task definition
+  assert:
+    that:
+      - info_missing is not changed
+      - info_missing.taskdefinitions == []
+
+- name: Create a task definition
+  ecs_taskdefinition:
+    family: "{{ td_family }}"
+    containers: "{{ td_containers }}"
+  register: create
+
+- name: Check the created task definition
+  assert:
+    that:
+      - create is changed
+      - create.msg == "Registered task definition " ~ td_family ~ ":" ~ create.taskdefinition.revision ~ "."
+      - create.taskdefinition.status == "ACTIVE"
+      - create.taskdefinition.networkMode == "bridge"
+      - create.taskdefinition.tags == {}
+      # runtime_platform is no longer sent by default.
+      - "'runtimePlatform' not in create.taskdefinition"
+      - create.taskdefinition.containerDefinitions[0].portMappings[0].hostPort == 0
+
+- name: Create the same task definition in check mode
+  ecs_taskdefinition:
+    family: "{{ td_family }}"
+    containers: "{{ td_containers }}"
+  check_mode: true
+  register: create_idem_check
+
+- name: Create the same task definition
+  ecs_taskdefinition:
+    family: "{{ td_family }}"
+    containers: "{{ td_containers }}"
+  register: create_idem
+
+- name: Check that nothing changed
+  assert:
+    that:
+      - item is not changed
+      - item.msg == "No changes needed for task definition " ~ td_family ~ ":" ~ create.taskdefinition.revision ~ "."
+      - item.taskdefinition.taskDefinitionArn == create.taskdefinition.taskDefinitionArn
+  loop:
+    - "{{ create_idem_check }}"
+    - "{{ create_idem }}"
+
+- name: Describe the task definition by family
+  ecs_taskdefinition_info:
+    name: "{{ td_family }}"
+  register: info
+
+- name: Check the described task definition
+  assert:
+    that:
+      - info is not changed
+      - info.taskdefinitions | length == 1
+      - info.taskdefinitions[0].task_definition_arn == create.taskdefinition.taskDefinitionArn
+      - info.taskdefinitions[0].container_definitions[0].port_mappings[0].container_port == 8080
+      - info.taskdefinitions[0].tags == {}
+
+- name: Describe every ACTIVE task definition
+  ecs_taskdefinition_info:
+  register: info_all
+
+- name: Check that the task definition is listed
+  assert:
+    that:
+      - create.taskdefinition.taskDefinitionArn in (info_all.taskdefinitions | map(attribute='task_definition_arn'))
+      - info_all.taskdefinitions | map(attribute='status') | unique == ["ACTIVE"]
+
+- name: Force the registration of a new revision
+  ecs_taskdefinition:
+    family: "{{ td_family }}"
+    containers: "{{ td_containers }}"
+    force_create: true
+  register: forced
+
+- name: Check that a new revision was registered
+  assert:
+    that:
+      - forced is changed
+      - forced.taskdefinition.revision == create.taskdefinition.revision + 1
+
+- name: Fail when delete is used with state=present
+  ecs_taskdefinition:
+    family: "{{ td_family }}"
+    containers: "{{ td_containers }}"
+    delete: true
+  register: delete_present
+  ignore_errors: true
+
+- name: Check the failure
+  assert:
+    that:
+      - delete_present is failed
+      - delete_present.msg == "delete=true can only be used with state=absent."

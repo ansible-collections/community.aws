@@ -1,0 +1,20 @@
+---
+- name: 'ecs_taskdefinition integration tests'
+  module_defaults:
+    group/aws:
+      access_key: '{{ aws_access_key }}'
+      secret_key: '{{ aws_secret_key }}'
+      session_token: '{{ security_token | default(omit) }}'
+      region: '{{ aws_region }}'
+
+  block:
+    - include_tasks: 10_create.yml
+    - include_tasks: 20_modify.yml
+    - include_tasks: 30_tags.yml
+    - include_tasks: 40_options.yml
+    - include_tasks: 50_absent.yml
+    - include_tasks: 60_delete.yml
+    - include_tasks: 70_family.yml
+
+  always:
+    - include_tasks: 99_terminate_everything.yml

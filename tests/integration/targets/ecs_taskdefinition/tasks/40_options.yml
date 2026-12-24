@@ -1,0 +1,96 @@
+---
+- name: Get the account ID
+  amazon.aws.aws_caller_info:
+  register: caller
+
+# Secrets need an execution role. A role given by name is stored as an ARN.
+# A healthCheck without interval, timeout and retries gets AWS defaults.
+- name: Create a task definition with secrets, roles and a health check
+  ecs_taskdefinition:
+    family: "{{ td_family_options }}"
+    containers: &options_containers
+      - name: "app"
+        image: "public.ecr.aws/docker/library/busybox:latest"
+        memory: 64
+        secrets:
+          - name: "API_KEY"
+            valueFrom: "arn:aws:ssm:{{ aws_region }}:{{ caller.account }}:parameter/{{ resource_prefix }}/api_key"
+        healthCheck:
+          command: ["CMD-SHELL", "true"]
+    execution_role_arn: "arn:aws:iam::{{ caller.account }}:role/{{ td_execution_role_name }}"
+    task_role_arn: "{{ td_task_role_name }}"
+  register: options
+
+- name: Create the same task definition again
+  ecs_taskdefinition:
+    family: "{{ td_family_options }}"
+    containers: *options_containers
+    execution_role_arn: "arn:aws:iam::{{ caller.account }}:role/{{ td_execution_role_name }}"
+    task_role_arn: "{{ td_task_role_name }}"
+  register: options_idem
+
+- name: Check that secrets, roles and health checks are idempotent
+  assert:
+    that:
+      - options is changed
+      - options.taskdefinition.taskRoleArn.endswith(":role/" ~ td_task_role_name)
+      - options.taskdefinition.containerDefinitions[0].secrets[0].name == "API_KEY"
+      - options.taskdefinition.containerDefinitions[0].healthCheck.interval == 30
+      - options_idem is not changed
+      - options_idem.taskdefinition.revision == options.taskdefinition.revision
+
+- name: Set a runtime platform
+  ecs_taskdefinition:
+    family: "{{ td_family_options }}"
+    containers: *options_containers
+    execution_role_arn: "arn:aws:iam::{{ caller.account }}:role/{{ td_execution_role_name }}"
+    task_role_arn: "{{ td_task_role_name }}"
+    runtime_platform:
+      cpuArchitecture: "ARM64"
+      operatingSystemFamily: "LINUX"
+  register: platform
+
+- name: Check that the runtime platform registered a new revision
+  assert:
+    that:
+      - platform is changed
+      - platform.taskdefinition.runtimePlatform.cpuArchitecture == "ARM64"
+
+# A pinned revision is returned as is when it exists, and created only when it is the next one.
+- name: Pin an existing revision
+  ecs_taskdefinition:
+    family: "{{ td_family_options }}"
+    revision: "{{ options.taskdefinition.revision }}"
+    containers: *options_containers
+    execution_role_arn: "arn:aws:iam::{{ caller.account }}:role/{{ td_execution_role_name }}"
+    task_role_arn: "{{ td_task_role_name }}"
+  register: pinned_existing
+
+- name: Pin the next revision
+  ecs_taskdefinition:
+    family: "{{ td_family_options }}"
+    revision: "{{ platform.taskdefinition.revision + 1 }}"
+    containers: *options_containers
+    execution_role_arn: "arn:aws:iam::{{ caller.account }}:role/{{ td_execution_role_name }}"
+    task_role_arn: "{{ td_task_role_name }}"
+  register: pinned_next
+
+- name: Pin a revision that cannot be created
+  ecs_taskdefinition:
+    family: "{{ td_family_options }}"
+    revision: "{{ platform.taskdefinition.revision + 10 }}"
+    containers: *options_containers
+    execution_role_arn: "arn:aws:iam::{{ caller.account }}:role/{{ td_execution_role_name }}"
+    task_role_arn: "{{ td_task_role_name }}"
+  register: pinned_wrong
+  ignore_errors: true
+
+- name: Check the pinned revisions
+  assert:
+    that:
+      - pinned_existing is not changed
+      - pinned_existing.taskdefinition.revision == options.taskdefinition.revision
+      - pinned_next is changed
+      - pinned_next.taskdefinition.revision == platform.taskdefinition.revision + 1
+      - pinned_wrong is failed
+      - pinned_wrong.msg == "You have specified a revision of " ~ (platform.taskdefinition.revision + 10) ~ " but a created revision would be " ~ (platform.taskdefinition.revision + 2)

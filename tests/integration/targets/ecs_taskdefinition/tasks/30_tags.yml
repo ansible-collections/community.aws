@@ -1,0 +1,97 @@
+---
+# Tags are not part of the match: they are updated on the matching revision.
+- name: Tag the matching revision in check mode
+  ecs_taskdefinition:
+    family: "{{ td_family }}"
+    containers: "{{ td_containers }}"
+    tags:
+      Env: "test"
+      Team: "ansible"
+  check_mode: true
+  register: tag_check
+
+- name: Tag the matching revision
+  ecs_taskdefinition:
+    family: "{{ td_family }}"
+    containers: "{{ td_containers }}"
+    tags:
+      Env: "test"
+      Team: "ansible"
+  register: tag
+
+- name: Tag the matching revision again in check mode
+  ecs_taskdefinition:
+    family: "{{ td_family }}"
+    containers: "{{ td_containers }}"
+    tags:
+      Env: "test"
+      Team: "ansible"
+  check_mode: true
+  register: tag_idem_check
+
+- name: Tag the matching revision again
+  ecs_taskdefinition:
+    family: "{{ td_family }}"
+    containers: "{{ td_containers }}"
+    tags:
+      Env: "test"
+      Team: "ansible"
+  register: tag_idem
+
+- name: Check the tagging
+  assert:
+    that:
+      - tag_check is changed
+      - 'tag_check.msg == "Check mode: would have updated the tags of task definition " ~ td_family ~ ":" ~ forced.taskdefinition.revision ~ "."'
+      - tag is changed
+      - tag.msg == "Updated the tags of task definition " ~ td_family ~ ":" ~ forced.taskdefinition.revision ~ "."
+      - tag.taskdefinition.revision == forced.taskdefinition.revision
+      - 'tag.taskdefinition.tags == {"Env": "test", "Team": "ansible"}'
+      - tag_idem_check is not changed
+      - tag_idem is not changed
+
+- name: Add a tag without purging
+  ecs_taskdefinition:
+    family: "{{ td_family }}"
+    containers: "{{ td_containers }}"
+    tags:
+      Extra: "yes"
+    purge_tags: false
+  register: tag_add
+
+- name: Purge tags
+  ecs_taskdefinition:
+    family: "{{ td_family }}"
+    containers: "{{ td_containers }}"
+    resource_tags:
+      Env: "test"
+  register: tag_purge
+
+- name: Describe the tagged revision
+  ecs_taskdefinition_info:
+    task_definition: "{{ tag.taskdefinition.taskDefinitionArn }}"
+  register: tag_info
+
+- name: Check the tag updates
+  assert:
+    that:
+      - tag_add is changed
+      - 'tag_add.taskdefinition.tags == {"Env": "test", "Team": "ansible", "Extra": "yes"}'
+      - tag_purge is changed
+      - 'tag_purge.taskdefinition.tags == {"Env": "test"}'
+      - 'tag_info.taskdefinitions[0].tags == {"Env": "test"}'
+
+- name: Register a new revision with tags
+  ecs_taskdefinition:
+    family: "{{ td_family }}"
+    containers: "{{ td_containers }}"
+    tags:
+      Env: "new"
+    force_create: true
+  register: tag_create
+
+- name: Check that the new revision is tagged
+  assert:
+    that:
+      - tag_create is changed
+      - 'tag_create.taskdefinition.tags == {"Env": "new"}'

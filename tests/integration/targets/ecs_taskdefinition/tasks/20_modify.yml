@@ -1,0 +1,105 @@
+---
+# A task definition is immutable: modifying it registers a new revision.
+# Changing a list element (an environment value) used to be ignored.
+- name: Modify a container in check mode
+  ecs_taskdefinition:
+    family: "{{ td_family }}"
+    containers: "{{ td_containers_modified }}"
+  check_mode: true
+  register: modify_check
+
+- name: Modify a container
+  ecs_taskdefinition:
+    family: "{{ td_family }}"
+    containers: "{{ td_containers_modified }}"
+  register: modify
+
+- name: Modify the container again in check mode
+  ecs_taskdefinition:
+    family: "{{ td_family }}"
+    containers: "{{ td_containers_modified }}"
+  check_mode: true
+  register: modify_idem_check
+
+- name: Modify the container again
+  ecs_taskdefinition:
+    family: "{{ td_family }}"
+    containers: "{{ td_containers_modified }}"
+  register: modify_idem
+
+- name: Check the container modification
+  assert:
+    that:
+      - modify_check is changed
+      - 'modify_check.msg.startswith("Check mode: would have registered")'
+      - modify is changed
+      - modify.taskdefinition.revision > forced.taskdefinition.revision
+      - modify.taskdefinition.containerDefinitions[0].environment[0].value == "two"
+      - modify_idem_check is not changed
+      - modify_idem is not changed
+      - modify_idem.taskdefinition.revision == modify.taskdefinition.revision
+
+# Task-level options used to be ignored when looking for a matching revision.
+- name: Set the task memory in GB
+  ecs_taskdefinition:
+    family: "{{ td_family }}"
+    containers: "{{ td_containers_modified }}"
+    memory: "0.5GB"
+  register: memory
+
+- name: Set the same task memory in GB again
+  ecs_taskdefinition:
+    family: "{{ td_family }}"
+    containers: "{{ td_containers_modified }}"
+    memory: "0.5GB"
+  register: memory_idem
+
+- name: Set the same task memory in MiB
+  ecs_taskdefinition:
+    family: "{{ td_family }}"
+    containers: "{{ td_containers_modified }}"
+    memory: "512"
+  register: memory_mib
+
+- name: Change the network mode
+  ecs_taskdefinition:
+    family: "{{ td_family }}"
+    containers: "{{ td_containers_modified }}"
+    memory: "512"
+    network_mode: awsvpc
+  register: network_mode
+
+- name: Change the network mode again
+  ecs_taskdefinition:
+    family: "{{ td_family }}"
+    containers: "{{ td_containers_modified }}"
+    memory: "512"
+    network_mode: awsvpc
+  register: network_mode_idem
+
+- name: Check the task-level modifications
+  assert:
+    that:
+      - memory is changed
+      - memory.taskdefinition.memory == "512"
+      - memory.taskdefinition.revision == modify.taskdefinition.revision + 1
+      - memory_idem is not changed
+      - memory_mib is not changed
+      - memory_mib.taskdefinition.revision == memory.taskdefinition.revision
+      - network_mode is changed
+      - network_mode.taskdefinition.networkMode == "awsvpc"
+      # AWS sets the host port to the container port in awsvpc mode.
+      - network_mode.taskdefinition.containerDefinitions[0].portMappings[0].hostPort == 8080
+      - network_mode_idem is not changed
+
+- name: Go back to an older configuration
+  ecs_taskdefinition:
+    family: "{{ td_family }}"
+    containers: "{{ td_containers }}"
+  register: older
+
+- name: Check that the newest matching revision is returned
+  assert:
+    that:
+      - older is not changed
+      - older.taskdefinition.revision == forced.taskdefinition.revision
