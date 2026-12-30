@@ -22,11 +22,43 @@ class AnsibleFailJson(Exception):
     """Raised by the mocked module.fail_json to halt execution like the real one does"""
 
 
+class AnsibleExitJson(Exception):
+    """Raised by the mocked module.exit_json to halt execution like the real one does"""
+
+
 def make_module(params):
     module = MagicMock()
     module.params = params
+    module.check_mode = False
     module.fail_json.side_effect = AnsibleFailJson
+    module.exit_json.side_effect = AnsibleExitJson
     return module
+
+
+def make_create_params(**overrides):
+    params = {
+        "name": "example/race-0",
+        "state": "present",
+        "overwrite": True,
+        "description": "",
+        "replica": None,
+        "kms_key_id": None,
+        "secret_type": "string",
+        "secret": "value-0",
+        "json_secret": None,
+        "resource_policy": None,
+        "tags": None,
+        "purge_tags": True,
+        "rotation_lambda": None,
+        "rotation_interval": 30,
+        "recovery_window": 30,
+        "replication_action": None,
+        "target_region": None,
+        "remove_replica_regions": None,
+        "wait_timeout": 60,
+    }
+    params.update(overrides)
+    return params
 
 
 PROMOTE_PARAMS = {
@@ -239,3 +271,94 @@ class TestHandleReplicationAction:
 
         module.fail_json.assert_called_once()
         assert "Timeout" in module.fail_json.call_args.kwargs["msg"]
+
+
+class TestCreateSecretPropagation:
+    """Test waiting for eventual consistency after creating a secret"""
+
+    @patch("ansible_collections.community.aws.plugins.modules.secretsmanager_secret.time.sleep")
+    @patch(
+        "ansible_collections.community.aws.plugins.modules.secretsmanager_secret.time.time",
+        side_effect=[0, 1, 2],
+    )
+    @patch("ansible_collections.community.aws.plugins.modules.secretsmanager_secret.SecretsManagerInterface")
+    @patch("ansible_collections.community.aws.plugins.modules.secretsmanager_secret.AnsibleAWSModule")
+    def test_create_secret_waits_for_propagation(self, mock_module_cls, mock_mgr_cls, mock_time, mock_sleep):
+        """After create_secret, poll until get_secret stops returning None"""
+        created_secret = {
+            "ARN": "arn:aws:secretsmanager:us-east-1:123456789012:secret:example/race-0-ABCDEF",
+            "Name": "example/race-0",
+        }
+        module = make_module(make_create_params())
+        mock_module_cls.return_value = module
+
+        secrets_mgr = MagicMock()
+        secrets_mgr.create_secret.return_value = created_secret
+        secrets_mgr.get_secret.side_effect = [None, None, created_secret]
+        mock_mgr_cls.return_value = secrets_mgr
+
+        with pytest.raises(AnsibleExitJson):
+            secretsmanager_secret.main()
+
+        secrets_mgr.create_secret.assert_called_once()
+        assert secrets_mgr.get_secret.call_count == 3
+        mock_sleep.assert_called_once_with(2)
+        module.fail_json.assert_not_called()
+        module.exit_json.assert_called_once()
+        exit_kwargs = module.exit_json.call_args.kwargs
+        assert exit_kwargs["changed"] is True
+        assert exit_kwargs["secret"]["name"] == "example/race-0"
+
+    @patch("ansible_collections.community.aws.plugins.modules.secretsmanager_secret.time.sleep")
+    @patch("ansible_collections.community.aws.plugins.modules.secretsmanager_secret.SecretsManagerInterface")
+    @patch("ansible_collections.community.aws.plugins.modules.secretsmanager_secret.AnsibleAWSModule")
+    def test_create_secret_returns_immediately_when_visible(self, mock_module_cls, mock_mgr_cls, mock_sleep):
+        """When the newly created secret is immediately visible, return without sleeping"""
+        created_secret = {
+            "ARN": "arn:aws:secretsmanager:us-east-1:123456789012:secret:example/race-0-ABCDEF",
+            "Name": "example/race-0",
+        }
+        module = make_module(make_create_params())
+        mock_module_cls.return_value = module
+
+        secrets_mgr = MagicMock()
+        secrets_mgr.create_secret.return_value = created_secret
+        secrets_mgr.get_secret.side_effect = [None, created_secret]
+        mock_mgr_cls.return_value = secrets_mgr
+
+        with pytest.raises(AnsibleExitJson):
+            secretsmanager_secret.main()
+
+        secrets_mgr.create_secret.assert_called_once()
+        assert secrets_mgr.get_secret.call_count == 2
+        mock_sleep.assert_not_called()
+        module.fail_json.assert_not_called()
+        module.exit_json.assert_called_once()
+        assert module.exit_json.call_args.kwargs["changed"] is True
+
+    @patch(
+        "ansible_collections.community.aws.plugins.modules.secretsmanager_secret.time.time",
+        side_effect=[0, 100],
+    )
+    @patch("ansible_collections.community.aws.plugins.modules.secretsmanager_secret.SecretsManagerInterface")
+    @patch("ansible_collections.community.aws.plugins.modules.secretsmanager_secret.AnsibleAWSModule")
+    def test_create_secret_timeout_fails_cleanly(self, mock_module_cls, mock_mgr_cls, mock_time):
+        """If the created secret never becomes visible before wait_timeout, fail cleanly"""
+        module = make_module(make_create_params(wait_timeout=15))
+        mock_module_cls.return_value = module
+
+        secrets_mgr = MagicMock()
+        secrets_mgr.create_secret.return_value = {
+            "ARN": "arn:aws:secretsmanager:us-east-1:123456789012:secret:example/race-0-ABCDEF",
+            "Name": "example/race-0",
+        }
+        secrets_mgr.get_secret.return_value = None
+        mock_mgr_cls.return_value = secrets_mgr
+
+        with pytest.raises(AnsibleFailJson):
+            secretsmanager_secret.main()
+
+        module.fail_json.assert_called_once_with(
+            msg="Timeout waiting for secret creation to propagate after 15 seconds"
+        )
+        module.exit_json.assert_not_called()
