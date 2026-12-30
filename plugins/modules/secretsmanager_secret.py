@@ -93,7 +93,7 @@ options:
     version_added: 12.1.0
   wait_timeout:
     description:
-      - How long to wait, in seconds, for a O(replication_action) change, a description update or a tag update to propagate before failing.
+      - How long to wait, in seconds, for secret creation, a O(replication_action) change, a description update or a tag update to propagate before failing.
     type: int
     default: 60
     version_added: 12.1.0
@@ -892,6 +892,7 @@ def main():
         else:
             result = "secret does not exist"
     if state == "present":
+        secret_created = False
         secret_updated = False
         tags_updated = False
         expected_tags = {}
@@ -899,6 +900,7 @@ def main():
             result = secrets_mgr.create_secret(secret)
             if secret.resource_policy and result.get("ARN"):
                 result = secrets_mgr.put_resource_policy(secret)
+            secret_created = True
             changed = True
         else:
             # current_secret exists; decide what to do with it
@@ -954,15 +956,16 @@ def main():
                 secrets_mgr.remove_replication(secret.name, regions_to_remove_replication)
                 changed = True
 
-        # AWS Secrets Manager is eventually consistent: a description or tag set that
-        # was just written may not be reflected by the immediately following
-        # describe_secret call. Wait for both to propagate before fetching the secret.
-        # Only wait on the description when a non-empty one was explicitly set, otherwise
-        # updating a secret without a description (leaving an existing one unchanged) would
-        # wait for a change that never comes.
+        # AWS Secrets Manager is eventually consistent: a newly created secret,
+        # description, or tag set that was just written may not be reflected by
+        # the immediately following describe_secret call. Wait for propagation
+        # before fetching the secret. Only wait on the description when a
+        # non-empty one was explicitly set, otherwise updating a secret without a
+        # description (leaving an existing one unchanged) would wait for a change
+        # that never comes.
         wait_for_description = secret_updated and bool(secret.description)
 
-        if wait_for_description or tags_updated:
+        if secret_created or wait_for_description or tags_updated:
 
             def _updates_propagated(current):
                 if current is None:
@@ -980,6 +983,10 @@ def main():
                 wait_timeout,
             )
             if not updated_secret:
+                if secret_created:
+                    module.fail_json(
+                        msg=f"Timeout waiting for secret creation to propagate after {wait_timeout} seconds"
+                    )
                 module.fail_json(msg=f"Timeout waiting for secret updates to propagate after {wait_timeout} seconds")
         else:
             updated_secret = secrets_mgr.get_secret(secret.name)
