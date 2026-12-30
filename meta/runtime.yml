@@ -167,6 +167,7 @@ action_groups:
     - secretsmanager_secret
     - ses_identity
     - ses_identity_policy
+    - ses_receipt_rule
     - ses_rule_set
     - sns
     - sns_topic
