@@ -29,7 +29,9 @@ options:
   after:
     description:
       - Name of the rule after which a new rule is inserted.
-      - Only used when the rule is created.
+      - Without it, SES inserts the new rule at the beginning of the rule set, so rules created
+        one after the other end up in reverse order.
+      - Only used when the rule is created. The position of an existing rule is neither checked nor changed.
     type: str
   enabled:
     description:
@@ -128,6 +130,12 @@ ACTION_TYPES = {
     "workmail": "WorkmailAction",
 }
 
+# Defaults applied by SES, set on both sides of the comparison so that omitting them is idempotent.
+ACTION_DEFAULTS = {
+    "LambdaAction": {"InvocationType": "Event"},
+    "SNSAction": {"Encoding": "UTF-8"},
+}
+
 
 def camel(key):
     return "".join(part.capitalize() for part in key.split("_"))
@@ -155,8 +163,16 @@ def get_rule(client, module, rule_set, name):
     try:
         return client.describe_receipt_rule(RuleSetName=rule_set, RuleName=name, aws_retry=True)["Rule"]
     except ClientError as e:
-        if e.response["Error"]["Code"] == "RuleDoesNotExist":
+        code = e.response["Error"]["Code"]
+        if code == "RuleDoesNotExist":
             return None
+        if code == "RuleSetDoesNotExist":
+            if module.params["state"] == "absent":
+                return None
+            # An earlier task may only have pretended to create the rule set.
+            if module.check_mode:
+                module.warn(f"Rule set {rule_set} does not exist")
+                return None
         module.fail_json_aws(e, msg=f"Failed to describe rule {name}")
     except BotoCoreError as e:
         module.fail_json_aws(e, msg=f"Failed to describe rule {name}")
@@ -164,7 +180,10 @@ def get_rule(client, module, rule_set, name):
 
 def normalize(rule):
     return {
-        "Actions": rule.get("Actions", []),
+        "Actions": [
+            {kind: {**ACTION_DEFAULTS.get(kind, {}), **params} for kind, params in action.items()}
+            for action in rule.get("Actions", [])
+        ],
         "Enabled": rule.get("Enabled", False),
         "Name": rule["Name"],
         "Recipients": sorted(rule.get("Recipients", [])),
