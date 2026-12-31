@@ -1,0 +1,4 @@
+---
+minor_changes:
+  - s3_bucket_metadata - add new module to manage AWS S3 Metadata V2 configurations including Journal, Live Inventory, and Annotation tables (https://github.com/ansible-collections/community.aws/issues/2587).
+  - s3_bucket_metadata_info - add new module to retrieve AWS S3 Metadata V2 configuration details for a bucket (https://github.com/ansible-collections/community.aws/issues/2587).

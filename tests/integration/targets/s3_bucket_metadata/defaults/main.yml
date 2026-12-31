@@ -1,0 +1,3 @@
+---
+bucket_name: "{{ resource_prefix }}-s3-metadata"
+annotation_role_name: "{{ resource_prefix }}-s3-metadata-anno-role"

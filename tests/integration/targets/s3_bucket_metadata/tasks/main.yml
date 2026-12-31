@@ -1,0 +1,132 @@
+---
+- name: Run s3_bucket_metadata and s3_bucket_metadata_info integration tests
+  module_defaults:
+    group/aws:
+      region: "{{ aws_region }}"
+      access_key: "{{ aws_access_key }}"
+      secret_key: "{{ aws_secret_key }}"
+      session_token: "{{ security_token | default(omit) }}"
+  block:
+    - name: Create test S3 bucket
+      amazon.aws.s3_bucket:
+        name: "{{ bucket_name }}"
+        state: present
+
+    - name: Verify s3_bucket_metadata_info returns empty dict before setup
+      community.aws.s3_bucket_metadata_info:
+        bucket: "{{ bucket_name }}"
+      register: info_result
+
+    - name: Assert empty configuration before creation
+      ansible.builtin.assert:
+        that:
+          - not info_result.changed
+          - info_result.configuration == {}
+
+    - name: Create IAM role for annotation table
+      amazon.aws.iam_role:
+        name: "{{ annotation_role_name }}"
+        assume_role_policy_document: |
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Principal": { "Service": "metadata.s3.amazonaws.com" },
+                "Action": "sts:AssumeRole"
+              }
+            ]
+          }
+        state: present
+      register: anno_role
+
+    - name: Enable S3 Metadata V2 tables (check_mode)
+      community.aws.s3_bucket_metadata:
+        bucket: "{{ bucket_name }}"
+        journal_days: 30
+        inventory_state: ENABLED
+        annotation_state: ENABLED
+        annotation_role: "{{ anno_role.iam_role.arn }}"
+      check_mode: true
+      register: result
+
+    - name: Assert check_mode reported changed
+      ansible.builtin.assert:
+        that:
+          - result.changed
+
+    - name: Enable S3 Metadata V2 tables
+      community.aws.s3_bucket_metadata:
+        bucket: "{{ bucket_name }}"
+        journal_days: 30
+        inventory_state: ENABLED
+        annotation_state: ENABLED
+        annotation_role: "{{ anno_role.iam_role.arn }}"
+        wait: true
+      register: result
+
+    - name: Assert S3 Metadata V2 tables are ACTIVE
+      ansible.builtin.assert:
+        that:
+          - result.changed
+          - result.configuration.journal_table_configuration_result.table_status == "ACTIVE"
+          - result.configuration.inventory_table_configuration_result.table_status == "ACTIVE"
+          - result.configuration.annotation_table_configuration_result.table_status == "ACTIVE"
+
+    - name: Retrieve metadata configuration via s3_bucket_metadata_info
+      community.aws.s3_bucket_metadata_info:
+        bucket: "{{ bucket_name }}"
+      register: info_result
+
+    - name: Assert s3_bucket_metadata_info matches active configuration
+      ansible.builtin.assert:
+        that:
+          - not info_result.changed
+          - info_result.configuration.journal_table_configuration_result.table_status == "ACTIVE"
+          - info_result.configuration.inventory_table_configuration_result.table_status == "ACTIVE"
+          - info_result.configuration.annotation_table_configuration_result.table_status == "ACTIVE"
+
+    - name: Verify idempotency
+      community.aws.s3_bucket_metadata:
+        bucket: "{{ bucket_name }}"
+        journal_days: 30
+        inventory_state: ENABLED
+        annotation_state: ENABLED
+        annotation_role: "{{ anno_role.iam_role.arn }}"
+      register: result
+
+    - name: Assert idempotent run made no changes
+      ansible.builtin.assert:
+        that:
+          - not result.changed
+
+    - name: Delete S3 Metadata configuration
+      community.aws.s3_bucket_metadata:
+        bucket: "{{ bucket_name }}"
+        state: absent
+      register: result
+
+    - name: Assert deletion reported changed
+      ansible.builtin.assert:
+        that:
+          - result.changed
+
+  always:
+    - name: Cleanup S3 Metadata configuration
+      community.aws.s3_bucket_metadata:
+        bucket: "{{ bucket_name }}"
+        state: absent
+      ignore_errors: true
+
+    - name: Cleanup IAM role
+      amazon.aws.iam_role:
+        name: "{{ annotation_role_name }}"
+        state: absent
+      ignore_errors: true
+
+    - name: Cleanup test S3 bucket
+      amazon.aws.s3_bucket:
+        name: "{{ bucket_name }}"
+        state: absent
+        force: true
+      ignore_errors: true
