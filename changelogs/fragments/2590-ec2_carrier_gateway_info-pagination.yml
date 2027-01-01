@@ -1,0 +1,2 @@
+bugfixes:
+  - ec2_carrier_gateway_info - return carrier gateways from all response pages instead of only the first page (https://github.com/ansible-collections/community.aws/pull/2590).
