@@ -1,0 +1,3 @@
+---
+bugfixes:
+  - iam_server_certificate_info - retrieve certificates from all pages when no certificate name is specified (https://github.com/ansible-collections/community.aws/pull/2589).

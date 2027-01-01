@@ -112,7 +112,8 @@ def get_server_certs(iam, name=None):
         if name:
             server_certs = [iam.get_server_certificate(ServerCertificateName=name)["ServerCertificate"]]
         else:
-            server_certs = iam.list_server_certificates()["ServerCertificateMetadataList"]
+            pages = iam.get_paginator("list_server_certificates").paginate()
+            server_certs = (cert for page in pages for cert in page["ServerCertificateMetadataList"])
 
         for server_cert in server_certs:
             if not name:
