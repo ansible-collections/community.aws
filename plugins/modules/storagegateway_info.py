@@ -27,6 +27,7 @@ options:
   gather_tapes:
     description:
       - Gather tape information for storage gateways in tape mode.
+      - Tapes without an associated gateway are not included.
     type: bool
     required: false
     default: true
@@ -191,6 +192,7 @@ class SGWInformationManager(object):
 
     def fetch(self):
         gateways = self.list_gateways()
+        tapes_by_gateway = {}
         for gateway in gateways:
             if self.module.params.get("gather_local_disks"):
                 self.list_local_disks(gateway)
@@ -199,10 +201,14 @@ class SGWInformationManager(object):
                 self.list_gateway_file_shares(gateway)
             # Volume tape gateway
             elif gateway["gateway_type"] == "VTL" and self.module.params.get("gather_tapes"):
-                self.list_gateway_vtl(gateway)
+                gateway["tapes"] = []
+                tapes_by_gateway[gateway["gateway_arn"]] = gateway["tapes"]
             # iSCSI gateway
             elif gateway["gateway_type"] in ["CACHED", "STORED"] and self.module.params.get("gather_volumes"):
                 self.list_gateway_volumes(gateway)
+
+        if tapes_by_gateway:
+            self.list_gateway_tapes(tapes_by_gateway)
 
         self.module.exit_json(gateways=gateways)
 
@@ -270,34 +276,17 @@ class SGWInformationManager(object):
         except (BotoCoreError, ClientError) as e:
             self.module.fail_json_aws(e, msg="Couldn't list storage gateway local disks")
 
-    @staticmethod
-    def _read_gateway_tape_response(tapes, aws_response):
-        """
-        Read tape objects from AWS API response.
-        Drop the gateway_arn attribute from response, as it will be duplicate with parent object.
-        """
-        for tape in aws_response["TapeInfos"]:
-            tape_obj = camel_dict_to_snake_dict(tape)
-            if "gateway_arn" in tape_obj:
-                del tape_obj["gateway_arn"]
-            tapes.append(tape_obj)
-
-        return aws_response["Marker"] if "Marker" in aws_response else None
-
-    def list_gateway_vtl(self, gateway):
-        """
-        List VTL & VTS attached to AWS storage gateway in VTL mode
-        """
+    def list_gateway_tapes(self, tapes_by_gateway):
+        """ListTapes is regional; attach each tape only to its reported gateway."""
         try:
-            response = self.client.list_tapes(Limit=100)
-
-            gateway["tapes"] = []
-            marker = self._read_gateway_tape_response(gateway["tapes"], response)
-
-            while marker is not None:
-                response = self.client.list_tapes(Marker=marker, Limit=100)
-
-                marker = self._read_gateway_tape_response(gateway["tapes"], response)
+            paginator = self.client.get_paginator("list_tapes")
+            for page in paginator.paginate(PaginationConfig={"PageSize": 100}):
+                for tape in page.get("TapeInfos", []):
+                    gateway_arn = tape.get("GatewayARN")
+                    if gateway_arn in tapes_by_gateway:
+                        tape_info = camel_dict_to_snake_dict(tape)
+                        del tape_info["gateway_arn"]
+                        tapes_by_gateway[gateway_arn].append(tape_info)
         except (BotoCoreError, ClientError) as e:
             self.module.fail_json_aws(e, msg="Couldn't list storage gateway tapes")
 
