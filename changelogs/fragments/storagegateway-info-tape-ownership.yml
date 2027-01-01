@@ -1,3 +1,0 @@
----
-bugfixes:
-  - storagegateway_info - return only the tapes associated with each tape gateway, rather than reporting all tapes in the region under every gateway.
